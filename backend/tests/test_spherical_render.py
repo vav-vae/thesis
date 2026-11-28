@@ -8,6 +8,23 @@ from backend.tests.test_spherical import camera_sweep
 
 
 class SphericalRenderTests(unittest.TestCase):
+    def test_blending_suppresses_a_shifted_edge_across_strip_boundary(self):
+        height, width = 256, 512
+        source = np.full((height, width, 3), 100, np.uint8)
+        source[:, 250:252] = 220
+        blended = source.astype(np.int16) + 10
+        blended[:, 255:257] += 100
+        evidence = np.full((height, width), 255, np.uint8)
+        owner = np.full((height, width), -1, np.int16)
+        with patch('backend.services.spherical.cv2.detail_MultiBandBlender') as blender:
+            blender.return_value.blend.return_value = blended, evidence
+            result = _blend_source_seams([], [], [], owner, evidence, [], source)
+
+        np.testing.assert_array_equal(result[127], result[128])
+        self.assertEqual(int(result[128, 200, 0]), 110)
+        self.assertGreaterEqual(int(result[128, 250, 0]), 225)
+        self.assertLess(int(result[128, 255, 0]), 155)
+
     def test_uniform_ceiling_does_not_acquire_black_padding_halos(self):
         camera = cv2.detail.CameraParams()
         camera.focal, camera.aspect, camera.ppx, camera.ppy = 70., 1., 80., 60.
