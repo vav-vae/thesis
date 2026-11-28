@@ -755,11 +755,31 @@ def _blend_source_seams(working, cameras, rotations, owner, evidence, gains, fal
             blender.feed(corrected, selected, (left, top))
             del corrected
     blended, mask = blender.blend(None, None)
-    # Convert and merge in strips to avoid full-canvas indexed RGB copies.
+    # Keep fine detail from the selected source where the blended projection
+    # disagrees with it. A smooth exposure correction can still cross the seam.
+    # A four-row halo keeps the 9x9 filter continuous across strip boundaries.
     for top in range(0, blend_bottom, 128):
         bottom = min(top + 128, blend_bottom)
         use = (mask[top:bottom] > 0) & (evidence[top:bottom] > 0)
-        colors = np.clip(blended[top:bottom], 0, 255).astype(np.uint8)
+        halo_top = max(0, top - 4)
+        halo_bottom = min(blend_bottom, bottom + 4)
+        halo = slice(halo_top, halo_bottom)
+        core = slice(top - halo_top, bottom - halo_top)
+        # Read only from the original selected colors. The preceding strip's
+        # last four rows are saved before its in-place write.
+        source = fallback[halo].copy()
+        if top:
+            source[:4] = previous_source
+        previous_source = source[core][-4:].copy()
+        delta = blended[halo] - source
+        delta[(mask[halo] == 0) | (evidence[halo] == 0)] = 0
+        smooth_delta = cv2.GaussianBlur(delta, (9, 9), 0)[core]
+        detail_difference = np.max(np.abs(delta[core] - smooth_delta), axis=2)
+        detail_weight = np.clip((detail_difference.astype(np.float32) - 12) / 24, 0, 1)
+        colors = np.clip(
+            blended[top:bottom] + (smooth_delta - delta[core]) * detail_weight[..., None],
+            0, 255,
+        ).astype(np.uint8)
         np.copyto(fallback[top:bottom], colors, where=use[..., None])
     return fallback
 
