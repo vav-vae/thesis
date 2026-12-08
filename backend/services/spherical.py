@@ -850,14 +850,18 @@ def _render_spherical_photos(working, cameras, rotations, width=4096, height=204
                     continue
                 edge = np.minimum(np.minimum(map_x, image_width - 1 - map_x), np.minimum(map_y, image_height - 1 - map_y))
                 weight = np.where(valid, np.maximum(edge, 0) + 1, 0)
+                reference_interior = None
                 if reference_index == image_index:
-                    # Preserve one coherent overhead photo wherever it has
-                    # reliable interior support; do not tile a light fixture
-                    # or recessed moulding from several slightly different views.
-                    interior = valid & (edge > .03 * min(image_width, image_height))
-                    weight[interior] += 2 * min(image_width, image_height)
+                    # Keep fixtures and trim from one coherent overhead photo.
+                    reference_interior = valid & (edge > .03 * min(image_width, image_height))
+                    weight[reference_interior] += 2 * min(image_width, image_height)
                 if seam_aware:
                     region = np.s_[start:end, left:right]
+                    if reference_interior is not None:
+                        # The low-resolution seam map can prefer another source
+                        # even where the reference is valid. A larger fallback
+                        # weight alone cannot displace that chosen seam owner.
+                        owner[region][reference_interior] = image_index
                     previous_weight = best_weight[region]
                     chosen_here = chosen_valid[region]
                     better = weight > previous_weight

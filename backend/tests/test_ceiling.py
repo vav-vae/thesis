@@ -88,6 +88,40 @@ class CeilingTests(unittest.TestCase):
         self.assertTrue(np.all(original == 40))
         np.testing.assert_array_equal(covered, evidence)
 
+    def test_overhead_reference_wins_against_seam_owner_in_either_order(self):
+        from backend.services.spherical import _render_spherical_photos
+
+        def camera(focal):
+            result = cv2.detail.CameraParams()
+            result.focal, result.aspect, result.ppx, result.ppy = focal, 1., 80., 60.
+            return result
+
+        overhead = cv2.Rodrigues(np.float64([np.pi / 2, 0, 0]))[0].astype(np.float32)
+        reference = np.full((120, 160, 3), 45, np.uint8)
+        alternate = np.full_like(reference, 180)
+        for reference_index in (0, 1):
+            with self.subTest(reference_index=reference_index):
+                other = 1 - reference_index
+                images, cameras = [alternate, alternate], [camera(60), camera(60)]
+                images[reference_index], cameras[reference_index] = reference, camera(120)
+                # Simulate low-resolution seams that prefer the alternate
+                # everywhere. Inspect the full-resolution source selection.
+                proposed = np.full((90, 180), other, np.int16)
+                with patch('backend.services.spherical._seam_ownership',
+                           return_value=(proposed, 0, np.ones((2, 3)))), patch(
+                    'backend.services.spherical._blend_source_seams',
+                    side_effect=lambda working, cams, rotations, owner, evidence, gains, fallback, progress: fallback,
+                ) as blend:
+                    result, covered, _ = _render_spherical_photos(
+                        images, cameras, [overhead] * 2, 180, 90, seam_aware=True,
+                        polar_limit=66, seam_mode="center", reference_index=reference_index,
+                    )
+                owners = blend.call_args.args[3]
+                self.assertTrue(np.all(owners[:5] == reference_index))
+                self.assertTrue(np.all(result[:5] == 45))
+                self.assertTrue(np.any((owners[15:25] == other) & (covered[15:25] > 0)))
+                self.assertFalse(np.any(covered[33:]))
+
     def test_no_overhead_photos_leave_existing_render_unchanged(self):
         prepared, _, _ = ceiling_fixture(3)
         original = np.full((60, 120, 3), 90, np.uint8)
