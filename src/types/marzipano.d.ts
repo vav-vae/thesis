@@ -2,6 +2,7 @@ declare module "marzipano" {
   export class Viewer {
     constructor(element: HTMLElement, options?: Record<string, unknown>);
     createScene(options: Record<string, unknown>): { switchTo(options?: Record<string, unknown>): void };
+    updateSize(): void;
     destroy(): void;
   }
 

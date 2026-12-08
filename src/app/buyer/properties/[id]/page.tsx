@@ -47,6 +47,7 @@ import {
   Check,
   CalendarDays,
   Maximize2,
+  Minimize2,
 } from "lucide-react";
 
 interface Property {
@@ -105,6 +106,10 @@ export default function PropertyDetailsPage({
   const [roomTours, setRoomTours] = useState<RoomTour[]>([]);
   const [selectedTourId, setSelectedTourId] = useState("");
   const [tourOpen, setTourOpen] = useState(false);
+  const [tourView, setTourView] = useState<"standard" | "fullscreen" | "expanded">("standard");
+  const tourStageRef = useRef<HTMLDivElement>(null);
+  const activeTour = roomTours.find((tour) => tour.id === selectedTourId) ?? roomTours[0];
+  const expandedTour = tourView !== "standard";
   const [photosOpen, setPhotosOpen] = useState(false);
   const [shareStatus, setShareStatus] = useState("");
   const trackedTourOpen = useRef(false);
@@ -246,10 +251,51 @@ export default function PropertyDetailsPage({
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     tourCloseButton.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") setTourOpen(false); };
-    window.addEventListener("keydown", onKeyDown);
-    return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("keydown", onKeyDown); };
+    return () => { document.body.style.overflow = previousOverflow; };
   }, [tourOpen]);
+
+  useEffect(() => {
+    if (!tourOpen) return;
+    const stage = tourStageRef.current;
+    const handleFullscreenChange = () => {
+      setTourView((current) => document.fullscreenElement === stage
+        ? "fullscreen"
+        : current === "fullscreen" ? "standard" : current);
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || document.fullscreenElement || tourView === "fullscreen") return;
+      if (tourView === "expanded") setTourView("standard");
+      else setTourOpen(false);
+    };
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    window.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      window.removeEventListener("keydown", handleEscape);
+    };
+  }, [tourOpen, tourView]);
+
+  const toggleTourView = async () => {
+    const stage = tourStageRef.current;
+    if (!stage) return;
+    if (document.fullscreenElement === stage) {
+      await document.exitFullscreen();
+      return;
+    }
+    if (tourView === "expanded") {
+      setTourView("standard");
+      return;
+    }
+    if (document.fullscreenEnabled && stage.requestFullscreen) {
+      try {
+        await stage.requestFullscreen();
+        return;
+      } catch {
+        if (!stage.isConnected) return;
+      }
+    }
+    setTourView("expanded");
+  };
 
   useEffect(() => {
     if (!photosOpen) return;
@@ -431,10 +477,34 @@ export default function PropertyDetailsPage({
       </main>
       {photosOpen && <div role="dialog" aria-modal="true" aria-label="All property photos" className="fixed inset-0 z-[80] overflow-y-auto bg-slate-50 text-slate-900"><div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 sm:px-8"><button ref={photosCloseButton} onClick={() => setPhotosOpen(false)} className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold hover:bg-slate-100"><ChevronLeft size={18} />Back to listing</button><span className="text-sm font-semibold">{roomImages.reduce((total, room) => total + (room.imageUrls?.length ?? 0), 0)} photos</span></div><div className="mx-auto max-w-5xl space-y-10 px-4 py-8 sm:px-8"><h2 className="text-2xl font-semibold">{property.title || "Property"} photos</h2>{roomImages.map((room) => <section key={room.id}><h3 className="mb-4 text-lg font-semibold">{room.roomType || "Room"}</h3><div className="grid gap-3 sm:grid-cols-2">{room.imageUrls?.map((url, index) => <div key={`${url}:${index}`} className="relative aspect-[4/3] overflow-hidden rounded-xl bg-slate-200"><SafeImage src={url} alt={`${room.roomType || "Room"} photo ${index + 1}`} fill sizes="(min-width: 640px) 50vw, 100vw" className="object-cover" /></div>)}</div></section>)}</div></div>}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white p-3 shadow-lg lg:hidden"><button onClick={() => { setOfferAmount(property.price ?? ""); setOfferMessage(""); setOfferError(""); setOfferOpen(true); }} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 text-sm font-semibold text-white"><Handshake size={18} />Contact Broker</button></div>
-      {tourOpen && <div role="dialog" aria-modal="true" aria-label="Virtual tour" className="fixed inset-0 z-[80] flex flex-col bg-slate-950 text-white">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/15 px-4 py-3 sm:px-6"><div><p className="text-xs font-semibold uppercase tracking-wider text-teal-200">{tourLabel(roomTours.find((tour) => tour.id === selectedTourId) ?? roomTours[0])}</p><h2 className="text-lg font-semibold">{property.title || "Virtual tour"}</h2></div><button ref={tourCloseButton} onClick={() => setTourOpen(false)} className="flex items-center gap-2 rounded-lg border border-white/20 px-3 py-2 text-sm font-semibold hover:bg-white/10"><X size={18} />Back to listing</button></div>
-        <div className="flex gap-3 overflow-x-auto border-b border-white/15 px-4 py-3 sm:px-6" role="tablist" aria-label="Tour rooms">{roomTours.map((tour) => <button key={tour.id} role="tab" aria-selected={selectedTourId === tour.id} onClick={() => setSelectedTourId(tour.id)} className={`flex shrink-0 items-center gap-3 rounded-xl border p-2 text-left transition duration-150 ${selectedTourId === tour.id ? "border-teal-300 bg-white/15" : "border-white/15 hover:bg-white/10"}`}><span className="relative h-12 w-16 overflow-hidden rounded-lg bg-white/10"><SafeImage src={tour.panoramaUrl || ""} alt="" fill sizes="64px" className="object-cover" /></span><span><span className="block text-sm font-semibold">{tour.roomType || "Room"}</span><span className="block text-xs text-white/60">{tourLabel(tour)}</span></span></button>)}</div>
-        <div className="min-h-0 flex-1 p-3 sm:p-5">{roomTours.map((tour) => tour.id === selectedTourId && tour.panoramaUrl ? <PanoramaViewer key={tour.id} panorama={tour.panoramaUrl} caption={`${tour.roomType || "Room"} ${tourLabel(tour)}`} fullScreen /> : null)}</div><p className="pb-4 text-center text-sm text-white/70">Drag to look around</p>
+      {tourOpen && <div role="dialog" aria-modal="true" aria-label="Virtual tour" className="fixed inset-0 z-[80] flex flex-col overflow-hidden bg-[#0a2224] text-white">
+        {!expandedTour && <header className="flex shrink-0 items-center justify-between gap-3 border-b border-white/15 px-4 py-2 sm:px-6">
+          <h2 className="truncate text-base font-semibold sm:text-lg">{property.title || "Virtual tour"}</h2>
+          <button type="button" ref={tourCloseButton} onClick={() => setTourOpen(false)} className="flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-semibold hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-teal-300">
+            <X size={18} aria-hidden="true" />Back to listing
+          </button>
+        </header>}
+        <div ref={tourStageRef} className="relative min-h-0 flex-1 overflow-hidden bg-[#091819]">
+          {activeTour?.panoramaUrl && <PanoramaViewer key={activeTour.id} panorama={activeTour.panoramaUrl} caption={`${activeTour.roomType || "Room"} ${tourLabel(activeTour)}`} fullScreen flush />}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 bg-gradient-to-t from-black/85 to-transparent px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-10 sm:px-6">
+            <div className="min-w-0">
+              <p className="truncate text-base font-semibold sm:text-lg">{activeTour?.roomType || "Room"}</p>
+              <p className="text-xs text-white/80 sm:text-sm">Drag to look around</p>
+            </div>
+            <button type="button" onClick={() => void toggleTourView()} className="pointer-events-auto flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-white/30 bg-black/75 px-3 text-sm font-semibold hover:bg-black focus-visible:outline-2 focus-visible:outline-teal-300">
+              {expandedTour ? <Minimize2 size={18} aria-hidden="true" /> : <Maximize2 size={18} aria-hidden="true" />}
+              {tourView === "fullscreen" ? "Exit fullscreen" : expandedTour ? "Exit full view" : "Fullscreen"}
+            </button>
+          </div>
+        </div>
+        {!expandedTour && roomTours.length > 1 && <div role="group" aria-label="Tour rooms" className="flex shrink-0 gap-2 overflow-x-auto border-t border-white/15 px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:gap-3 sm:px-6">
+          {roomTours.map((tour) => <button key={tour.id} type="button" aria-pressed={activeTour?.id === tour.id} onClick={() => setSelectedTourId(tour.id)} className={`flex shrink-0 items-center gap-2 rounded-lg border p-1.5 pr-3 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-teal-300 ${activeTour?.id === tour.id ? "border-teal-300 bg-white/15" : "border-white/15 hover:bg-white/10"}`}>
+            <span className="relative h-9 w-12 overflow-hidden rounded-md bg-white/10 sm:h-11 sm:w-16">
+              <SafeImage src={tour.panoramaUrl || ""} alt="" fill sizes="(min-width: 640px) 64px, 48px" className="object-cover" />
+            </span>
+            <span className="text-sm font-semibold">{tour.roomType || "Room"}</span>
+          </button>)}
+        </div>}
       </div>}
       {offerOpen && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"><form onSubmit={startNegotiation} className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl sm:p-8"><div className="flex items-start justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-600">Start negotiation</p><h2 className="mt-2 text-2xl font-semibold">Make an offer</h2><p className="mt-1 text-sm text-slate-500">Your proposal will open a private conversation with the property broker.</p></div><button type="button" aria-label="Close" onClick={() => setOfferOpen(false)} disabled={submittingOffer}><X size={21} /></button></div><div className="mt-6 space-y-4"><label className="block text-sm font-semibold text-slate-700">Offer amount (₱)<input required type="number" min="1" value={offerAmount} onChange={(event) => setOfferAmount(event.target.value)} className="mt-2 h-12 w-full rounded-xl border border-slate-200 px-4 font-normal outline-none focus:border-slate-400" /></label><label className="block text-sm font-semibold text-slate-700">Message to broker<textarea value={offerMessage} onChange={(event) => setOfferMessage(event.target.value)} rows={4} placeholder="Introduce yourself or explain your offer..." className="mt-2 w-full resize-none rounded-xl border border-slate-200 px-4 py-3 font-normal outline-none focus:border-slate-400" /></label>{offerError && <p role="alert" className="text-sm text-red-600">{offerError}</p>}</div><div className="mt-6 flex justify-end gap-3"><button type="button" onClick={() => setOfferOpen(false)} disabled={submittingOffer} className="rounded-full border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-600">Cancel</button><button disabled={submittingOffer} className="rounded-full bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{submittingOffer ? "Submitting..." : "Submit offer"}</button></div></form></div>}
       {scheduleOpen && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"><form onSubmit={requestViewing} className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl sm:p-8"><div className="flex items-start justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-600">Property viewing</p><h2 className="mt-2 text-2xl font-semibold">Request a schedule</h2><p className="mt-1 text-sm text-slate-500">The broker will confirm or reject your proposed appointment.</p></div><button type="button" aria-label="Close" onClick={() => setScheduleOpen(false)} disabled={submittingSchedule}><X size={21} /></button></div><div className="mt-6 grid gap-4 sm:grid-cols-2"><label className="text-sm font-semibold text-slate-700">Date and time<input required type="datetime-local" min={minimumScheduleAt} value={scheduleAt} onChange={(event) => setScheduleAt(event.target.value)} className="mt-2 h-12 w-full rounded-xl border border-slate-200 px-3 font-normal outline-none focus:border-blue-400" /></label><label className="text-sm font-semibold text-slate-700">Duration<select value={scheduleDuration} onChange={(event) => setScheduleDuration(event.target.value)} className="mt-2 h-12 w-full rounded-xl border border-slate-200 bg-white px-3 font-normal outline-none focus:border-blue-400"><option value="30">30 minutes</option><option value="60">1 hour</option><option value="90">1.5 hours</option><option value="120">2 hours</option></select></label><label className="sm:col-span-2 text-sm font-semibold text-slate-700">Notes for the broker<textarea rows={3} value={scheduleNotes} onChange={(event) => setScheduleNotes(event.target.value)} placeholder="Preferred meeting point or questions..." className="mt-2 w-full resize-none rounded-xl border border-slate-200 px-4 py-3 font-normal outline-none focus:border-blue-400" /></label>{scheduleError && <p role="alert" className="sm:col-span-2 text-sm text-red-600">{scheduleError}</p>}</div><div className="mt-6 flex justify-end gap-3"><button type="button" onClick={() => setScheduleOpen(false)} disabled={submittingSchedule} className="rounded-full border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-600">Cancel</button><button disabled={submittingSchedule} className="rounded-full bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{submittingSchedule ? "Submitting..." : "Request viewing"}</button></div></form></div>}
