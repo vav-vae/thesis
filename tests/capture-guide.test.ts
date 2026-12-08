@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CAPTURE_GUIDE, CAPTURE_VIEWS, CAPTURE_STEPS, captureStepId, captureAlignment, retakeAlignment, capturePitchReady, captureTargetPitch, normalizeHeading, rearCameraHeading, rearCameraPitch, shortestTurn } from '../src/lib/capture-guide.ts';
+import { CAPTURE_GUIDE, CAPTURE_VIEWS, CAPTURE_STEPS, RECOMMENDED_CAPTURE_IMAGES, captureTurnStep, captureStepId, captureAlignment, retakeAlignment, capturePitchReady, captureTargetPitch, normalizeHeading, rearCameraHeading, rearCameraPitch, shortestTurn } from '../src/lib/capture-guide.ts';
 
 test('the recommended capture plan connects each pole through tilted rows', () => {
-  assert.equal(CAPTURE_STEPS.reduce((total, step) => total + step.target, 0), 62);
+  assert.equal(RECOMMENDED_CAPTURE_IMAGES, 38);
+  assert.deepEqual(CAPTURE_STEPS.map(step => step.target), [8, 8, 6, 1, 8, 6, 1]);
+  assert.deepEqual(CAPTURE_STEPS.map(step => captureTurnStep(step.view, step.phase)), [45, 45, 60, null, 45, 60, null]);
   assert.deepEqual(CAPTURE_STEPS.map(step => captureTargetPitch(step.view, step.phase)), [0, 30, 60, 90, -30, -60, -90]);
   assert.equal(new Set(CAPTURE_STEPS.map(step => step.id)).size, 7);
   for (const step of CAPTURE_STEPS) assert.equal(captureStepId(step.view, step.phase), step.id);
@@ -63,6 +65,8 @@ test('ready guidance requires a measured tilt matching the selected view', () =>
     assert.equal(capturePitchReady(view, NaN), false);
   }
   assert.equal(capturePitchReady('around', 4), true);
+  assert.equal(captureAlignment('around', 'ring', 0, 35, 350).ready, true);
+  assert.equal(captureAlignment('around', 'ring', 0, 20, 350).ready, false);
   assert.equal(capturePitchReady('around', 8), false);
   assert.equal(capturePitchReady('around', 20), false);
   assert.equal(capturePitchReady('top', 0), false);
@@ -75,12 +79,12 @@ test('ready guidance requires a measured tilt matching the selected view', () =>
 test('ceiling and floor rings guide both tilt and the next turn', () => {
   for (const [view, tilt] of [['top', 60], ['bottom', -60]] as const) {
     const next = captureAlignment(view, 'ring', tilt, 350, 350);
-    assert.equal(next.turn, 30);
+    assert.equal(next.turn, 60);
     assert.equal(next.direction, 'right');
     assert.equal(next.ready, false);
-    assert.match(next.message, /Turn right 30°/);
-    assert.equal(captureAlignment(view, 'ring', tilt, 20, 350).ready, true);
-    assert.equal(captureAlignment(view, 'ring', tilt, 35, 350).direction, 'left');
+    assert.match(next.message, /Turn right 60°/);
+    assert.equal(captureAlignment(view, 'ring', tilt, 50, 350).ready, true);
+    assert.equal(captureAlignment(view, 'ring', tilt, 65, 350).direction, 'left');
     assert.equal(captureAlignment(view, 'ring', 0, 20, 350).direction, view === 'top' ? 'up' : 'down');
     assert.equal(captureAlignment(view, 'ring', tilt, null, 350).ready, false);
     assert.equal(captureAlignment(view, 'ring', null, 20, 350).ready, false);
@@ -92,7 +96,7 @@ test('vertical rows bridge the scene in steps no larger than thirty degrees', ()
     const targets = [0, ...(['bridge', 'ring', 'pole'] as const).map(phase => captureTargetPitch(view, phase))];
     assert.deepEqual(targets.map(Math.abs), [0, 30, 60, 90]);
     for (let index = 1; index < targets.length; index++) assert.ok(Math.abs(targets[index] - targets[index - 1]) <= 30);
-    const bridge = captureAlignment(view, 'bridge', targets[1], 30, 0);
+    const bridge = captureAlignment(view, 'bridge', targets[1], 45, 0);
     assert.equal(bridge.ready, true);
   }
 });

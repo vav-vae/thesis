@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Camera, Check, ChevronUp, Compass, LoaderCircle, Maximize2, Minimize2, MoreHorizontal, RefreshCcw, RotateCcw, SwitchCamera, Upload, X } from "lucide-react";
-import { CAPTURE_GUIDE, CAPTURE_VIEWS, CAPTURE_STEPS, CAPTURE_TURN_STEP, MIN_CAPTURE_IMAGES, captureStepId, captureAlignment, retakeAlignment, rearCameraHeading, rearCameraPitch, type CaptureShotContext, type CaptureStepId, type CapturePhase, type CaptureView } from "@/lib/capture-guide";
+import { CAPTURE_GUIDE, CAPTURE_VIEWS, CAPTURE_STEPS, MIN_CAPTURE_IMAGES, RECOMMENDED_CAPTURE_IMAGES, captureTurnStep, captureStepId, captureAlignment, retakeAlignment, rearCameraHeading, rearCameraPitch, type CaptureShotContext, type CaptureStepId, type CapturePhase, type CaptureView } from "@/lib/capture-guide";
 import styles from "./PhoneCameraCapture.module.css";
 import CapturedPhotoPreview, { LocalCaptureImage } from "./CapturedPhotoPreview";
 
@@ -77,7 +77,12 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
   const currentStep = CAPTURE_STEPS[stepIndex];
   const nextStep = CAPTURE_STEPS[stepIndex + 1];
   const rowCount = captureProgress[currentStep.id] ?? 0;
+  const rowComplete = rowCount >= currentStep.target;
+  const turnStep = captureTurnStep(captureView, phase);
   const canCompare = savedPhoto && savedPhoto.view === captureView && savedPhoto.phase === phase && phase !== "pole";
+  const completedRowMessage = !replacement && rowComplete
+    ? nextStep ? "Row target reached · check overlap, then tap Next row" : "Final row target reached · check coverage before finishing"
+    : null;
   const guideMessage = replacement ? (!motionEnabled ? "Match the original photo" : !rearFacing ? "Switch to the rear camera to match the original" : !sensorFresh ? "Waiting for motion data · match the original photo visually" : alignment.message) : !motionEnabled ? (captureView === "around" ? "Keep level · overlap by 30–50%"
     : phase === "pole" ? `Point ${captureView === "top" ? "directly overhead" : "directly below"}`
     : `Tilt ${captureView === "top" ? "up" : "down"} ${Math.abs(alignment.targetPitch)}° · overlap by 30–50%`)
@@ -380,13 +385,13 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
           {!preview && cameraReady && <>
             {replacement && showOverlap && <div className={styles.retakeGuide} aria-hidden="true"><LocalCaptureImage file={replacement.original} alt="" className={styles.retakeImage} /></div>}
             {canCompare && showOverlap && <div className={styles.overlapGuide} aria-hidden="true"><LocalCaptureImage file={savedPhoto.file} alt="" className={styles.overlapImage} /></div>}
-            {motionEnabled && sensorFresh && pitch != null && <div className={styles.alignmentTarget} data-ready={angleReady} aria-hidden="true">
+            {!completedRowMessage && motionEnabled && sensorFresh && pitch != null && <div className={styles.alignmentTarget} data-ready={angleReady} aria-hidden="true">
               <span className={styles.targetRing} />
               <span className={styles.targetDot} style={{ transform: `translate(${Math.max(-70, Math.min(70, (alignment.turn ?? 0) * 2))}px, ${Math.max(-70, Math.min(70, -(alignment.pitchError ?? 0) * 2))}px)` }} />
             </div>}
             <div className={styles.hint}>
-              {angleReady ? <Check size={18} className="text-emerald-300" /> : alignment.direction === "up" ? <ArrowUp size={18} /> : alignment.direction === "down" ? <ArrowDown size={18} /> : alignment.direction === "right" ? <ArrowRight size={18} /> : alignment.direction === "left" ? <ArrowLeft size={18} /> : null}
-              <p>{guideMessage}</p>
+              {completedRowMessage || angleReady ? <Check size={18} className="text-emerald-300" /> : alignment.direction === "up" ? <ArrowUp size={18} /> : alignment.direction === "down" ? <ArrowDown size={18} /> : alignment.direction === "right" ? <ArrowRight size={18} /> : alignment.direction === "left" ? <ArrowLeft size={18} /> : null}
+              <p>{completedRowMessage ?? guideMessage}</p>
             </div>
           </>}
           {!starting && !preview && !cameraReady && (
@@ -414,6 +419,11 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
             </span>
             <ChevronUp size={16} aria-hidden="true" />
           </button>
+          {!replacement && rowComplete && nextStep && onCaptureViewChange && (
+            <button type="button" disabled={saving} className={styles.finishAction} onClick={() => { setCapturePhase(nextStep.phase); onCaptureViewChange(nextStep.view); }}>
+              Next row
+            </button>
+          )}
           {onFinish && <button type="button" disabled={saving} onClick={() => { if (captureBusyRef.current) return; stopCamera(); clearPreview(); onFinish(); }} className={styles.finishAction}>Finish &amp; generate</button>}
         </div>}
         <footer className={styles.controls} data-review={Boolean(preview)}>
@@ -438,7 +448,7 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
             <div className={styles.panelBody}>
               {panel === "guide" ? <>
                 {!replacement && <div>
-                  <p className={styles.stepLabel}>Step {stepIndex + 1} of {CAPTURE_STEPS.length} · {rowCount}/{currentStep.target} guide shots</p>
+                  <p className={styles.stepLabel}>Step {stepIndex + 1} of {CAPTURE_STEPS.length} · {rowCount}/{currentStep.target} in this row · {savedCount} saved ({RECOMMENDED_CAPTURE_IMAGES} recommended)</p>
                   <div className={styles.captureTrack} aria-hidden="true">{CAPTURE_STEPS.map((step, index) => <span key={step.id} data-active={index === stepIndex} data-done={(captureProgress[step.id] ?? 0) >= step.target} />)}</div>
                 </div>}
                 {onCaptureViewChange && <div className={styles.viewChoices} role="group" aria-label="Photo type">
@@ -454,7 +464,7 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
                 {motionError && <p role="status" className="text-amber-200">{motionError}</p>}
                 {(canCompare || replacement) && <button type="button" className={styles.optionAction} aria-pressed={showOverlap} onClick={() => setShowOverlap(!showOverlap)}>{replacement ? "Original photo overlay" : "Previous photo overlay"}</button>}
                 <p className={styles.panelTip}>{replacement ? "Return to the original lens position and match the photo before choosing Replace photo." : CAPTURE_GUIDE[captureView].direction}</p>
-                {!replacement && <p className={styles.panelTip}>{savedCount < MIN_CAPTURE_IMAGES ? `Save at least ${MIN_CAPTURE_IMAGES} photos to start a tour. ` : ""}The angle guide suggests turns of about {CAPTURE_TURN_STEP}°. Check overlap visually before finishing.</p>}
+                {!replacement && <p className={styles.panelTip}>{savedCount < MIN_CAPTURE_IMAGES ? `Save at least ${MIN_CAPTURE_IMAGES} photos to start a tour. ` : ""}{turnStep != null && `Turn about ${turnStep}° between photos in this row. `}Check overlap visually and add a photo wherever you need more coverage.</p>}
                 {!isLandscape && <p className={styles.panelTip}>Rotate your phone to landscape for a wider photo.</p>}
               </> : <>
                 <label className={styles.optionAction}><input type="checkbox" disabled={!!replacement} checked={!!replacement || reviewEveryPhoto} onChange={(event) => setReviewEveryPhoto(event.target.checked)} />Review every photo before saving</label>

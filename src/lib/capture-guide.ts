@@ -3,12 +3,12 @@ export type CapturePhase = "bridge" | "ring" | "pole";
 
 export const MIN_CAPTURE_IMAGES = 6;
 export const CAPTURE_STEPS = [
-  { id: "around:ring", view: "around", phase: "ring", label: "Walls · level", target: 12 },
-  { id: "top:bridge", view: "top", phase: "bridge", label: "Ceiling bridge · +30°", target: 12 },
-  { id: "top:ring", view: "top", phase: "ring", label: "Ceiling ring · +60°", target: 12 },
+  { id: "around:ring", view: "around", phase: "ring", label: "Walls · level", target: 8 },
+  { id: "top:bridge", view: "top", phase: "bridge", label: "Ceiling bridge · +30°", target: 8 },
+  { id: "top:ring", view: "top", phase: "ring", label: "Ceiling ring · +60°", target: 6 },
   { id: "top:pole", view: "top", phase: "pole", label: "Directly overhead · +90°", target: 1 },
-  { id: "bottom:bridge", view: "bottom", phase: "bridge", label: "Floor bridge · −30°", target: 12 },
-  { id: "bottom:ring", view: "bottom", phase: "ring", label: "Floor ring · −60°", target: 12 },
+  { id: "bottom:bridge", view: "bottom", phase: "bridge", label: "Floor bridge · −30°", target: 8 },
+  { id: "bottom:ring", view: "bottom", phase: "ring", label: "Floor ring · −60°", target: 6 },
   { id: "bottom:pole", view: "bottom", phase: "pole", label: "Directly below · −90°", target: 1 },
 ] as const;
 export type CaptureStepId = typeof CAPTURE_STEPS[number]["id"];
@@ -16,7 +16,12 @@ export type CaptureShotContext = { view: CaptureView; phase: CapturePhase; pitch
 export function captureStepId(view: CaptureView, phase: CapturePhase): CaptureStepId {
   return `${view}:${view === "around" ? "ring" : phase}` as CaptureStepId;
 }
-export const CAPTURE_TURN_STEP = 30;
+export const RECOMMENDED_CAPTURE_IMAGES = CAPTURE_STEPS.reduce((total, step) => total + step.target, 0);
+
+export function captureTurnStep(view: CaptureView, phase: CapturePhase): number | null {
+  const step = CAPTURE_STEPS.find((item) => item.id === captureStepId(view, phase));
+  return step && step.phase !== "pole" ? 360 / step.target : null;
+}
 export const CAPTURE_TURN_TOLERANCE = 5;
 export const CAPTURE_VIEWS: CaptureView[] = ["around", "top", "bottom"];
 export const CAPTURE_GUIDE = {
@@ -82,7 +87,8 @@ export function captureAlignment(view: CaptureView, phase: CapturePhase, pitch: 
   const pitchError = pitch != null && Number.isFinite(pitch) && Math.abs(pitch) <= 90 ? targetPitch - pitch : null;
   const isPole = view !== "around" && phase === "pole";
   const validHeading = heading != null && Number.isFinite(heading);
-  const targetHeading = !isPole && previousHeading != null && Number.isFinite(previousHeading) ? normalizeHeading(previousHeading + CAPTURE_TURN_STEP) : null;
+  const turnStep = captureTurnStep(view, phase);
+  const targetHeading = turnStep != null && previousHeading != null && Number.isFinite(previousHeading) ? normalizeHeading(previousHeading + turnStep) : null;
   const turn = validHeading && targetHeading != null ? shortestTurn(heading, targetHeading) : null;
   const pitchReady = capturePitchReady(view, pitch, phase);
   const ready = pitchReady && (isPole || validHeading) && (targetHeading == null || (turn != null && Math.abs(turn) <= CAPTURE_TURN_TOLERANCE));
@@ -97,7 +103,7 @@ export function captureAlignment(view: CaptureView, phase: CapturePhase, pitch: 
   return { targetPitch, pitchError, turn, ready, direction, message };
 }
 
-/** Retakes aim at the saved shot, never the next 30-degree capture position. */
+/** Retakes aim at the saved shot. */
 export function retakeAlignment(view: CaptureView, phase: CapturePhase, pitch: number | null, heading: number | null, target?: CaptureShotContext, absoluteHeading = false) {
   const targetPitch = target?.pitch != null && Number.isFinite(target.pitch) && Math.abs(target.pitch) <= 90 ? target.pitch : captureTargetPitch(view, phase);
   const pitchError = pitch != null && Number.isFinite(pitch) && Math.abs(pitch) <= 90 ? targetPitch - pitch : null;

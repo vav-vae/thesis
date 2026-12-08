@@ -34,7 +34,7 @@ import { appendOverheadPhoto } from "@/lib/tour-regeneration";
 import { HttpResponseError, readJsonResponse } from "@/lib/http-response";
 import { formatCaptureDiagnostic, sanitizeDiagnosticText, type CaptureDiagnosticContext } from "@/lib/capture-diagnostics";
 import { cachedPromise, mapWithConcurrency } from "@/lib/promise-cache";
-import { CAPTURE_GUIDE, CAPTURE_VIEWS, MIN_CAPTURE_IMAGES, captureStepId, type CaptureShotContext, type CaptureStepId, type CaptureView } from "@/lib/capture-guide";
+import { CAPTURE_GUIDE, CAPTURE_VIEWS, MIN_CAPTURE_IMAGES, RECOMMENDED_CAPTURE_IMAGES, captureStepId, type CaptureShotContext, type CaptureStepId, type CaptureView } from "@/lib/capture-guide";
 import {
   isRemoteImageUrl,
   uploadImageToCloudinary,
@@ -720,7 +720,7 @@ export default function CreateVirtualTourPage() {
             <div className="border-y border-slate-200 bg-slate-50/60 p-6 sm:p-8">
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Step 2</p>
               <h2 className="mt-2 text-xl font-semibold">Capture around, top, and bottom</h2>
-              <p className="mt-2 text-sm leading-6 text-slate-500">Start with a full circle of level views, then add overlapping ceiling and floor views. Use at least 6 landscape photos. There is no fixed photo-count limit. Larger sets take longer and remain subject to processing-size limits. In live capture, take consecutive photos and switch between walls, ceiling, and floor without closing the camera. Tap Finish &amp; generate to create the tour, or Review photos to check the set first.</p>
+              <p className="mt-2 text-sm leading-6 text-slate-500">Start with a full circle of level views, then add overlapping ceiling and floor views. Use at least {MIN_CAPTURE_IMAGES} landscape photos. Aim for about {RECOMMENDED_CAPTURE_IMAGES} photos with a wide landscape view. Keep some of the same room detail in each pair of neighboring shots and add a photo wherever the overlap looks thin. In live capture, take consecutive photos and switch between walls, ceiling, and floor without closing the camera. Tap Finish &amp; generate to create the tour, or Review photos to check the set first.</p>
               <div className="mt-5 grid gap-2 sm:grid-cols-3" role="group" aria-label="Next photo type">
                 {CAPTURE_VIEWS.map((view) => <button key={view} type="button" aria-pressed={captureView === view} disabled={validating || generating || publishing} onClick={() => setCaptureView(view)} className={`rounded-xl border p-3 text-left disabled:opacity-50 ${captureView === view ? "border-blue-300 bg-blue-50 ring-2 ring-blue-100" : "border-slate-200 bg-white"}`}><p className="text-sm font-semibold">{CAPTURE_GUIDE[view].label}</p><p className="mt-1 text-xs text-slate-500">{sourceCaptureViews.filter((item) => item === view).length} photos added</p></button>)}
               </div>
