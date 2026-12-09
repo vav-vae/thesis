@@ -260,15 +260,15 @@ export default function CreatePropertyPage() {
     <div className="min-h-screen bg-slate-50">
       {/* Header */}
       <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-3 py-4 sm:gap-4 sm:p-6">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-4 py-2 sm:gap-4 sm:p-6">
           <Link
             href="/broker"
-            className="flex items-center gap-2 text-slate-600 hover:text-slate-900 transition-colors"
+            className="flex min-h-11 items-center gap-1 text-slate-600 transition-colors hover:text-slate-900 sm:gap-2"
           >
             <ChevronLeft size={20} />
             <span className="font-medium">Back</span>
           </Link>
-          <h1 className="min-w-0 flex-1 text-center text-lg font-light text-slate-900 sm:text-2xl">Create New Property</h1>
+          <h1 className="min-w-0 flex-1 text-center text-base font-semibold leading-tight text-slate-900 sm:text-2xl">Create New Property</h1>
           <div className="w-8 shrink-0 sm:w-24" /> {/* Spacer for centering */}
         </div>
       </header>
@@ -300,12 +300,12 @@ export default function CreatePropertyPage() {
         {/* Form Card */}
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
           <div className="p-4 sm:p-8 lg:p-10">
-            <div className="mb-8">
+            <div className="mb-4 sm:mb-8">
               <h2 className="text-2xl font-light text-slate-900 mb-2">Property Details</h2>
               <p className="text-slate-600">Fill in the information about your property.</p>
             </div>
 
-            <div className="space-y-6">
+            <div className="space-y-4 sm:space-y-6">
               {/* Title Field */}
               <div>
                 <label className="block text-sm font-semibold text-slate-900 mb-2">
@@ -374,7 +374,7 @@ export default function CreatePropertyPage() {
                 </p>
               </div>
 
-              <section className="border-t border-slate-200 pt-7">
+              <section className="border-t border-slate-200 pt-4 sm:pt-7">
                 <div className="mb-5"><p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-600">Listing setup</p><div className="mt-2 flex flex-wrap items-center gap-2"><h3 className="text-xl font-semibold text-slate-900">What kind of place is this?</h3><RequiredMark /></div><p className="mt-1 text-sm text-slate-500">Choose the category buyers will recognize.</p></div>
                 <PropertyTypeSelector value={propertyType} onChange={setPropertyType} />
               </section>
@@ -384,13 +384,13 @@ export default function CreatePropertyPage() {
                 <NumberStepper label="Bathrooms" detail="Full or shared bathrooms" value={baths} onChange={setBaths} min={0} />
               </section>
 
-              <section className="border-t border-slate-200 pt-7">
+              <section className="border-t border-slate-200 pt-4 sm:pt-7">
                 <div className="mb-5"><p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-600">Amenities</p><h3 className="mt-2 text-xl font-semibold text-slate-900">What does your property offer?</h3><p className="mt-1 text-sm text-slate-500">Select every amenity available to buyers. You can change these later.</p></div>
                 <AmenitySelector value={amenities} onChange={setAmenities} />
                 <p className="mt-4 text-xs font-medium text-slate-500">{amenities.length} amenit{amenities.length === 1 ? "y" : "ies"} selected</p>
               </section>
 
-              <section className="border-t border-slate-200 pt-7">
+              <section className="border-t border-slate-200 pt-4 sm:pt-7">
                 <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-600">Photos</p>

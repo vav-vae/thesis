@@ -130,7 +130,7 @@ export default function BrokerPropertiesPage() {
     <div className="min-h-screen bg-slate-50">
       {/* Header */}
       <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
-        <div className="flex items-center justify-between gap-3 px-4 py-4 sm:p-6">
+        <div className="flex items-center justify-between gap-3 px-4 py-2 sm:p-6">
           <div className="flex items-center gap-4">
             <div>
               <h1 className="text-xl font-semibold text-slate-900 sm:text-2xl">My Properties</h1>
@@ -145,7 +145,7 @@ export default function BrokerPropertiesPage() {
       {/* Main Content */}
       <main className="p-4 sm:p-6 lg:p-10">
         {/* Add New Property Button */}
-        <div className="mb-8">
+        <div className="mb-4 sm:mb-8">
           <Link
             href="/broker/create-property"
             className="inline-flex items-center gap-2 px-6 py-3 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-colors font-medium shadow-lg hover:shadow-xl"
@@ -175,7 +175,7 @@ export default function BrokerPropertiesPage() {
         ) : (
           <>
             {/* Results Count */}
-            <div className="mb-8">
+            <div className="mb-4 sm:mb-8">
               <p className="text-sm text-slate-600">
                 You have <span className="font-semibold text-slate-900">{properties.length}</span> {properties.length === 1 ? "property" : "properties"}
               </p>
@@ -183,14 +183,14 @@ export default function BrokerPropertiesPage() {
 
             {/* Properties Grid */}
             {properties.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 gap-3 sm:gap-6 md:grid-cols-2 lg:grid-cols-3">
                 {properties.map((property) => (
                   <div
                     key={property.id}
                     className="relative bg-white rounded-2xl border border-slate-200 overflow-hidden hover:shadow-lg hover:border-slate-300 transition-all group"
                   >
                     {/* Property cover: first uploaded gallery image */}
-                    <div className="relative h-40 bg-gradient-to-br from-slate-200 to-slate-300 flex items-center justify-center overflow-hidden">
+                    <div className="relative h-36 sm:h-40 bg-gradient-to-br from-slate-200 to-slate-300 flex items-center justify-center overflow-hidden">
                       {property.image ? (
                         <SafeImage
                           src={property.image}

@@ -16,5 +16,11 @@
 .quickLink strong { font-size: 14px; }
 .quickLink small { color: var(--color-text-secondary); font-size: 13px; }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-@media (max-width: 640px) { .propertyCard { flex-basis: 66vw; } .propertyImage { height: 61vw; max-height: 280px; } }
+@media (max-width: 640px) {
+  .propertyCard { flex-basis: 64vw; }
+  .propertyImage { height: auto; aspect-ratio: 4 / 3; }
+  .quickLink { min-height: 58px; gap: 10px; padding: 9px 12px; }
+  .quickLink > svg { flex: none; }
+  .quickLink span { min-width: 0; }
+}
 @media (prefers-reduced-motion: reduce) { .intro, .stats, .railSection, .propertyImage img, .quickLink { animation: none; transition: none; } }

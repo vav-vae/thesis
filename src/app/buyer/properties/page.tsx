@@ -82,6 +82,8 @@ function BuyerPropertiesContent() {
   const { favorites, toggleFavorite, isUpdating, error: favoriteError } = useBuyerFavorites();
   const [sortBy, setSortBy] = useState<"newest" | "price-low" | "price-high">("newest");
   const [showFilters, setShowFilters] = useState(false);
+  const [resultsPage, setResultsPage] = useState({ key: "", number: 1 });
+  const resultsHeading = useRef<HTMLHeadingElement>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [tourPropertyIds, setTourPropertyIds] = useState<Set<string>>(new Set());
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -208,6 +210,17 @@ function BuyerPropertiesContent() {
       return sortBy === "price-low" ? firstPrice - secondPrice : secondPrice - firstPrice;
     });
   const comparedProperties = compareIds.map((id) => properties.find((property) => property.id === id)).filter((property): property is Property => Boolean(property));
+  const resultsKey = JSON.stringify([searchTerm, locationFilter, typeFilter, minPrice, maxPrice, minBeds, virtualToursOnly, sortBy]);
+  const pageSize = 6;
+  const pageCount = Math.max(1, Math.ceil(filteredProperties.length / pageSize));
+  const currentPage = resultsPage.key === resultsKey ? Math.min(resultsPage.number, pageCount) : 1;
+  const firstResult = (currentPage - 1) * pageSize;
+  const visibleProperties = filteredProperties.slice(firstResult, firstResult + pageSize);
+
+  function goToResultsPage(number: number) {
+    setResultsPage({ key: resultsKey, number });
+    resultsHeading.current?.focus();
+  }
 
   const toggleCompare = (propertyId: string) => {
     setCompareError("");
@@ -234,7 +247,7 @@ function BuyerPropertiesContent() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="bg-slate-50 sm:min-h-screen">
       <main>
         <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
           <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
@@ -246,13 +259,13 @@ function BuyerPropertiesContent() {
           </div>
         </header>
 
-        <div className={"mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:pt-10 " + (compareIds.length ? "pb-28" : "pb-10")}>
+        <div className={"mx-auto max-w-7xl px-4 pt-4 sm:px-6 lg:pt-10 " + (compareIds.length ? "pb-32" : "pb-8 sm:pb-10")}>
           {favoriteError && <div role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{favoriteError}</div>}
           {compareError && <div role="alert" className="mb-6 flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"><span>{compareError}</span><button type="button" onClick={() => setCompareError("")} aria-label="Dismiss comparison message" className="ui-icon-button"><X size={17} /></button></div>}
-          <section className="workspace-intro mb-6" aria-labelledby="property-search-title">
+          <section className="workspace-intro mb-4 sm:mb-6" aria-labelledby="property-search-title">
             <h1 id="property-search-title" className="text-3xl font-semibold sm:text-4xl">Browse properties</h1>
             <p className="mt-2 text-slate-600">Find a place in Iloilo and compare your shortlist.</p>
-            <div className="mt-5 grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="mt-3 grid gap-2 sm:mt-5 sm:gap-3 lg:grid-cols-[minmax(0,1fr)_auto]">
               <label className="relative block">
                 <span className="sr-only">Search by property name or location</span>
                 <Search size={20} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true" />
@@ -266,7 +279,7 @@ function BuyerPropertiesContent() {
           </section>
 
           <section id="property-filters" aria-label="Property filters" hidden={!showFilters} className="ui-card mb-6 p-4 sm:p-6">
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
               <label className="grid gap-2 text-sm font-medium">Location<input value={locationFilter} onChange={(event) => updateFilters({ location: event.target.value })} placeholder="City or province" className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-base" /></label>
               <label className="grid gap-2 text-sm font-medium">Property type<select value={typeFilter} onChange={(event) => updateFilters({ type: event.target.value })} className="ui-select h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-3 text-base"><option value="">Any type</option>{typeFilter && !PROPERTY_TYPES.some((type) => type === typeFilter) && <option>{typeFilter}</option>}{PROPERTY_TYPES.map((type) => <option key={type}>{type}</option>)}</select></label>
               <label className="grid gap-2 text-sm font-medium">Minimum price<input type="number" min="0" value={minPrice} onChange={(event) => updateFilters({ minPrice: event.target.value })} placeholder="Any" className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-base" /></label>
@@ -278,27 +291,30 @@ function BuyerPropertiesContent() {
             {filters.map(({ key, label }) => <button key={key} type="button" aria-label={"Remove filter " + label} onClick={() => updateFilters({ [key]: "" })} className="ui-button ui-button-secondary max-w-full text-left [overflow-wrap:anywhere]">{label}<X size={15} className="shrink-0" aria-hidden="true" /></button>)}
             <button type="button" onClick={() => clearFilters()} className="ui-button text-blue-700 hover:underline">Clear filters</button>
           </div>}
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-slate-600" role="status">{loading ? "Loading properties..." : !loadError && (!virtualToursOnly || !tourError) ? filteredProperties.length + (filteredProperties.length === 1 ? " property" : " properties") : ""}</p>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 sm:mb-5 sm:gap-3">
+            <h2 ref={resultsHeading} tabIndex={-1} className="scroll-mt-20 text-sm font-medium text-slate-600">
+              <span className="sr-only">Search results. </span>
+              <span role="status">{loading ? "Loading properties..." : !loadError && (!virtualToursOnly || !tourError) ? filteredProperties.length + (filteredProperties.length === 1 ? " property" : " properties") : ""}</span>
+            </h2>
             <label className="flex items-center gap-2 text-sm font-semibold"><ArrowUpDown size={17} aria-hidden="true" /><span className="sr-only">Sort properties</span><select value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)} className="ui-select min-h-11 rounded-xl border border-slate-200 bg-white pl-3"><option value="newest">Newest first</option><option value="price-low">Price, low to high</option><option value="price-high">Price, high to low</option></select></label>
           </div>
           {tourError && !virtualToursOnly && !loadError && <p role="status" className="mb-4 text-sm text-slate-600">Virtual tour availability could not be loaded. <button type="button" onClick={retry} className="font-semibold text-blue-700 underline">Retry</button></p>}
 
           {/* Loading State */}
           {loading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {[...Array(6)].map((_, i) => (
+            <div className="grid grid-cols-1 gap-3 sm:gap-6 md:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+              {Array.from({ length: pageSize }, (_, i) => (
                 <div
                   key={i}
-                  className="bg-white rounded-2xl border border-slate-200 overflow-hidden animate-pulse"
+                  className="ui-card grid grid-cols-[6.5rem_minmax(0,1fr)] overflow-hidden motion-safe:animate-pulse sm:block"
                 >
-                  <div className="h-48 bg-slate-200" />
-                  <div className="p-6 space-y-4">
+                  <div className="min-h-28 bg-slate-200 sm:h-48" />
+                  <div className="space-y-2 p-3 sm:space-y-4 sm:p-6">
                     <div className="h-4 bg-slate-200 rounded w-2/3" />
                     <div className="h-4 bg-slate-200 rounded w-1/2" />
-                    <div className="grid grid-cols-3 gap-3 py-4">
+                    <div className="grid grid-cols-3 gap-2 py-1 sm:gap-3 sm:py-4">
                       {[...Array(3)].map((_, j) => (
-                        <div key={j} className="h-8 bg-slate-200 rounded" />
+                        <div key={j} className="h-4 rounded bg-slate-200 sm:h-8" />
                       ))}
                     </div>
                   </div>
@@ -315,17 +331,18 @@ function BuyerPropertiesContent() {
             <>
               {/* Properties Grid */}
               {filteredProperties.length > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {filteredProperties.map((property) => (
-                    <article key={property.id} className="ui-card group relative flex h-full flex-col overflow-hidden transition-shadow hover:shadow-md">
+                <>
+                <div className="grid grid-cols-1 gap-3 sm:gap-6 md:grid-cols-2 lg:grid-cols-3">
+                  {visibleProperties.map((property) => (
+                    <article key={property.id} className="ui-card group relative grid h-full grid-cols-[6.5rem_minmax(0,1fr)] overflow-hidden transition-shadow hover:shadow-md sm:flex sm:flex-col">
                       {/* Image Container */}
-                      <div className="relative h-48 bg-gradient-to-br from-slate-200 to-slate-300 overflow-hidden">
+                      <div className="relative min-h-28 overflow-hidden bg-gradient-to-br from-slate-200 to-slate-300 sm:h-48">
                         {property.image ? (
                           <SafeImage
                             src={property.image as string}
                             alt={property.title || "Property cover"}
                             fill
-                            sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw"
+                            sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, (min-width: 640px) 100vw, 104px"
                             className="object-cover transition-transform duration-150 group-hover:scale-[1.03] motion-reduce:transform-none"
                           />
                         ) : (
@@ -341,7 +358,7 @@ function BuyerPropertiesContent() {
                           aria-pressed={favorites.has(property.id)}
                           disabled={isUpdating(property.id)}
                           onClick={() => void toggleFavorite(property.id)}
-                          className="ui-icon-button absolute right-3 top-3 z-10 shadow-sm"
+                          className="ui-icon-button absolute bottom-1.5 left-1.5 z-10 shadow-sm sm:top-3 sm:right-3 sm:bottom-auto sm:left-auto"
                         >
                           <Heart
                             size={20}
@@ -353,60 +370,60 @@ function BuyerPropertiesContent() {
                           />
                         </button>
 
-                        <button aria-label={compareIds.includes(property.id) ? "Remove from comparison" : "Add to comparison"} type="button" aria-pressed={compareIds.includes(property.id)} onClick={() => toggleCompare(property.id)} className={`absolute right-3 top-16 z-10 flex h-11 w-11 items-center justify-center rounded-xl shadow-sm transition ${compareIds.includes(property.id) ? "bg-slate-900 text-white" : "bg-white text-slate-500 hover:text-blue-600"}`}><Scale size={17} /></button>
+                        <button aria-label={compareIds.includes(property.id) ? "Remove from comparison" : "Add to comparison"} type="button" aria-pressed={compareIds.includes(property.id)} onClick={() => toggleCompare(property.id)} className={`absolute right-1.5 bottom-1.5 z-10 flex h-11 w-11 items-center justify-center rounded-xl shadow-sm transition sm:top-16 sm:right-3 sm:bottom-auto ${compareIds.includes(property.id) ? "bg-slate-900 text-white" : "bg-white text-slate-500 hover:text-blue-600"}`}><Scale size={17} /></button>
 
                         {/* Badge */}
-                        {tourPropertyIds.has(property.id) && <div className="absolute top-3 left-3 flex items-center gap-1 rounded-full bg-blue-600 px-3 py-1 text-xs font-semibold text-white shadow-md"><Zap size={14} />360° Tour Available</div>}
-                        <div className={`absolute bottom-3 left-3 rounded-full px-3 py-1 text-xs font-semibold capitalize shadow-sm ${property.availabilityStatus === "sold" ? "bg-slate-900 text-white" : property.availabilityStatus === "reserved" ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>{property.availabilityStatus ?? "available"}</div>
+                        {tourPropertyIds.has(property.id) && <div className="absolute top-1.5 left-1.5 flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 text-xs font-semibold text-white shadow-md sm:top-3 sm:left-3 sm:px-3 sm:py-1"><Zap size={14} aria-hidden="true" />360° Tour<span className="hidden sm:inline">Available</span></div>}
+                        <div className={`absolute top-8 left-1.5 rounded-full px-2 py-0.5 text-xs font-semibold capitalize shadow-sm sm:top-auto sm:bottom-3 sm:left-3 sm:px-3 sm:py-1 ${property.availabilityStatus === "sold" ? "bg-slate-900 text-white" : property.availabilityStatus === "reserved" ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>{property.availabilityStatus ?? "available"}</div>
                       </div>
 
                       {/* Content */}
-                      <div className="p-6 flex flex-col flex-1">
-                        <h3 className="font-semibold text-slate-900 text-lg mb-2 group-hover:text-blue-600 transition-colors line-clamp-2">
+                      <div className="flex min-w-0 flex-1 flex-col p-2.5 sm:p-6">
+                        <h3 className="mb-1 line-clamp-2 text-base leading-tight font-semibold text-slate-900 [overflow-wrap:anywhere] transition-colors group-hover:text-blue-600 sm:mb-2 sm:text-lg">
                           {property.title || "Unnamed Property"}
                         </h3>
 
                         {/* Location */}
-                        <div className="flex items-start gap-2 mb-4">
-                          <MapPin size={16} className="text-slate-400 flex-shrink-0 mt-0.5" />
-                          <p className="text-sm text-slate-600 line-clamp-2">
+                        <div className="mb-2 flex items-start gap-1 sm:mb-4 sm:gap-2">
+                          <MapPin size={15} className="mt-0.5 shrink-0 text-slate-400" aria-hidden="true" />
+                          <p className="line-clamp-2 text-xs text-slate-600 [overflow-wrap:anywhere] sm:text-sm">
                             {property.location || "Location not specified"}
                           </p>
                         </div>
 
                         {/* Details Grid */}
-                        {(
-                          <div className="grid grid-cols-3 gap-3 mb-6 py-4 border-y border-slate-200">
+                        {(property.beds != null || property.baths != null || property.sqft != null) && (
+                          <div className="mb-2 flex flex-wrap gap-x-2 gap-y-0.5 border-y border-slate-200 py-1 text-xs sm:mb-6 sm:grid sm:auto-cols-fr sm:grid-flow-col sm:gap-3 sm:py-4">
                             {property.beds != null && (
-                              <div className="text-center">
-                                <p className="text-2xl font-light text-slate-900">{property.beds}</p>
-                                <p className="text-xs text-slate-600">Beds</p>
+                              <div className="sm:text-center">
+                                <span className="text-slate-900 sm:block sm:text-2xl sm:font-light">{property.beds}</span>{" "}
+                                <span className="text-slate-600">Beds</span>
                               </div>
                             )}
                             {property.baths != null && (
-                              <div className="text-center">
-                                <p className="text-2xl font-light text-slate-900">{property.baths}</p>
-                                <p className="text-xs text-slate-600">Baths</p>
+                              <div className="sm:text-center">
+                                <span className="text-slate-900 sm:block sm:text-2xl sm:font-light">{property.baths}</span>{" "}
+                                <span className="text-slate-600">Baths</span>
                               </div>
                             )}
                             {property.sqft != null && (
-                              <div className="text-center">
-                                <p className="text-2xl font-light text-slate-900">{property.sqft}</p>
-                                <p className="text-xs text-slate-600">Sqft</p>
+                              <div className="sm:text-center">
+                                <span className="text-slate-900 sm:block sm:text-2xl sm:font-light">{property.sqft}</span>{" "}
+                                <span className="text-slate-600">Sqft</span>
                               </div>
                             )}
                           </div>
                         )}
 
                         {/* Price & CTA */}
-                        <div className="mt-auto flex flex-wrap items-end justify-between gap-2">
+                        <div className="mt-auto flex flex-wrap items-end justify-between gap-x-2 gap-y-0.5 sm:gap-y-2">
                           <div>
-                            <p className="text-xs text-slate-600 mb-1">Starting Price</p>
-                            <p className="text-xl font-semibold text-slate-900">
+                            <p className="sr-only mb-1 text-xs text-slate-600 sm:not-sr-only">Starting Price</p>
+                            <p className="text-sm font-semibold text-slate-900 [overflow-wrap:anywhere] sm:text-xl">
                               {property.price ? "\u20b1" + property.price : "Contact for price"}
                             </p>
                           </div>
-                          <Link href={"/buyer/properties/" + property.id} aria-label={"View " + (property.title || "property details")} className="text-right text-sm font-semibold text-blue-700 after:absolute after:inset-0 hover:underline">
+                          <Link href={"/buyer/properties/" + property.id} aria-label={"View " + (property.title || "property details")} className="text-right text-xs font-semibold text-blue-700 after:absolute after:inset-0 hover:underline sm:text-sm">
                             View details
                           </Link>
                         </div>
@@ -414,6 +431,14 @@ function BuyerPropertiesContent() {
                     </article>
                   ))}
                 </div>
+                {pageCount > 1 && (
+                  <nav aria-label="Property result pages" className="mt-4 flex items-center justify-between gap-2 sm:mt-6">
+                    <button type="button" className="ui-button ui-button-secondary disabled:opacity-50" onClick={() => goToResultsPage(currentPage - 1)} disabled={currentPage === 1}>Previous</button>
+                    <span role="status" className="text-center text-sm text-slate-600">Page {currentPage} of {pageCount}</span>
+                    <button type="button" className="ui-button ui-button-secondary disabled:opacity-50" onClick={() => goToResultsPage(currentPage + 1)} disabled={currentPage === pageCount}>Next</button>
+                  </nav>
+                )}
+                </>
               ) : (
                 <div className="ui-card flex flex-col items-center justify-center px-5 py-12">
                   <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mb-4">

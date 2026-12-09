@@ -12,14 +12,14 @@ export default function SiteFooter() {
 
   return (
     <footer className="bg-[#062f35] text-white">
-      <div className="mx-auto max-w-7xl px-5 py-12 sm:px-8 lg:py-16">
-        <div className="grid gap-10 border-b border-white/15 pb-10 md:grid-cols-[minmax(0,1.6fr)_1fr_1fr]">
-          <div>
+      <div className="mx-auto max-w-7xl px-4 py-5 sm:px-8 sm:py-12 lg:py-16">
+        <div className="grid grid-cols-2 gap-4 border-b border-white/15 pb-4 sm:gap-10 sm:pb-10 md:grid-cols-[minmax(0,1.6fr)_1fr_1fr]">
+          <div className="col-span-2 md:col-span-1">
             <Link href="/" className="inline-flex items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
               <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white"><AppLogo className="h-9 w-9" /></span>
               <span className="text-xl font-semibold tracking-tight">LiBot</span>
             </Link>
-            <p className="mt-5 flex items-center gap-2 text-sm text-white/60"><MapPin size={16} />Iloilo, Philippines</p>
+            <p className="mt-2 flex items-center gap-2 text-sm text-white/60 sm:mt-5"><MapPin size={16} />Iloilo, Philippines</p>
           </div>
           <nav aria-label="Explore" className="flex flex-col items-start gap-3 text-sm">
             <h2 className="mb-1 font-semibold text-white">Explore</h2>
@@ -32,7 +32,7 @@ export default function SiteFooter() {
             <Link href="/register/choose" className="text-white/80 transition-colors hover:text-white">Create an account</Link>
           </nav>
         </div>
-        <div className="flex flex-col gap-4 pt-6 text-xs text-white/55 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-3 text-xs text-white/55 sm:pt-6">
           <span>© {new Date().getFullYear()} LiBot. All rights reserved.</span>
           <Link href="/install" className="font-semibold text-white/80 transition-colors hover:text-white">Install LiBot</Link>
         </div>

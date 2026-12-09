@@ -387,6 +387,7 @@ html.dark .ui-select { background-image: url("data:image/svg+xml,%3Csvg xmlns='h
 .workspace-menu-button:hover { background: var(--color-brand-surface); }
 .workspace-desktop-nav, .workspace-tools { display: none; }
 .workspace-content { min-width: 0; scroll-margin-top: var(--workspace-top); }
+.workspace-content > .min-h-screen { min-height: calc(100svh - var(--workspace-top)); }
 .workspace-content:focus { outline: none; }
 .workspace-content header.sticky.z-30 { top: var(--workspace-top); }
 .workspace-link {
@@ -442,7 +443,15 @@ body:has(.workspace-dialog[open], .property-comparison[open]) { overflow: hidden
 }
 
 @media (max-width: 639px) {
-  .workspace-content .notification-panel { top: calc(5rem + var(--workspace-top)); }
+  .workspace-frame { --workspace-top: 56px; }
+  .workspace-sidebar { padding-inline: 0.875rem; }
+  .workspace-mark { width: 2rem; height: 2rem; }
+  .workspace-content header.sticky:is(.z-20, .z-30) { position: relative; top: auto; }
+  .workspace-content .notification-panel { top: calc(4rem + var(--workspace-top)); }
+  .workspace-intro { padding: 1rem; }
+  .workspace-intro h1 { font-size: 1.5rem; line-height: 1.2; overflow-wrap: anywhere; }
+  .workspace-intro > p { font-size: 0.875rem; line-height: 1.45; }
+  .workspace-dialog-inner { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
 }
 
 /* Authentication uses open space, clear labels, and a single property visual. */
@@ -510,6 +519,18 @@ body:has(.workspace-dialog[open], .property-comparison[open]) { overflow: hidden
 .summary-label { font-size: 13px; color: var(--color-text-secondary); }
 .summary-value { margin-top: 8px; font-size: 30px; font-weight: 500; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .summary-detail { margin-top: 8px; font-size: 12px; color: var(--color-text-secondary); }
+
+@media (max-width: 639px) {
+  .auth-main { padding: 1rem; }
+  .auth-form-wrap { padding-block: 1.75rem; }
+  .auth-title { font-size: clamp(2rem, 8vw, 2.4rem); }
+  .auth-account-link { margin-top: 1rem; }
+  .registration-progress { margin-bottom: 1rem; }
+  .auth-role-option { min-height: 76px; padding: 0.75rem; }
+  .summary-strip > * { padding: 12px; }
+  .summary-value { margin-top: 4px; font-size: 24px; }
+  .summary-detail { margin-top: 4px; }
+}
 
 @media (min-width: 1024px) {
   .auth-layout { grid-template-columns: 1.1fr 1fr; padding: 16px; gap: 16px; }

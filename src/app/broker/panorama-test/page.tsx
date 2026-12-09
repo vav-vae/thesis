@@ -685,13 +685,13 @@ export default function CreateVirtualTourPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-5 py-7 lg:px-8 lg:py-10">
-        <section className="workspace-intro mb-6" aria-labelledby="capture-workflow">
+      <main className="mx-auto max-w-7xl px-4 py-4 sm:px-5 sm:py-7 lg:px-8 lg:py-10">
+        <section className="workspace-intro mb-4 sm:mb-6" aria-labelledby="capture-workflow">
           <h2 id="capture-workflow" className="text-xl font-semibold">Build the tour one room at a time</h2>
           <p className="mt-2 text-sm text-slate-600">Choose a property and room, capture the photos, and preview the panorama before publishing.</p>
           <Link href="/broker/upload-images" className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-blue-700 sm:hidden">Upload gallery photos</Link>
         </section>
-        <ol aria-label="Virtual tour progress" className="mb-8 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <ol aria-label="Virtual tour progress" className="mb-4 grid grid-cols-2 gap-2 sm:mb-8 sm:grid-cols-4">
           {stages.map((stage, index) => {
             const complete = index < currentIndex || published;
             const active = index === currentIndex && !published;

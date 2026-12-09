@@ -200,19 +200,19 @@ export default function BuyerDashboard() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1440px] px-4 pb-16 pt-6 sm:px-8 sm:pt-9">
-        <section className="workspace-intro mb-9" aria-labelledby="buyer-overview-title">
+      <main className="mx-auto max-w-[1440px] px-4 pb-8 pt-4 sm:px-8 sm:pb-16 sm:pt-9">
+        <section className="workspace-intro mb-5 sm:mb-9" aria-labelledby="buyer-overview-title">
           <h1 id="buyer-overview-title" className="text-3xl font-semibold tracking-tight sm:text-4xl">Find your next home, {buyerName}.</h1>
           <p className="mt-2 text-slate-600">Search Iloilo properties and step inside with a virtual tour.</p>
-          <form className="mt-5 grid max-w-4xl items-end gap-3 min-[520px]:grid-cols-2 lg:grid-cols-[1.25fr_1fr_1fr_auto]" onSubmit={(event) => { event.preventDefault(); openSearch(); }} aria-label="Find a property">
-            <label className="grid gap-1.5 text-sm font-medium">Location<input value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} placeholder="Try Jaro, Iloilo" className="h-12 w-full rounded-xl border border-slate-200 bg-white px-3 text-base" /></label>
-            <label className="grid gap-1.5 text-sm font-medium">Property type<select value={propertyType} onChange={(event) => setPropertyType(event.target.value)} className="ui-select h-12 w-full rounded-xl border border-slate-200 bg-white pl-3 text-base"><option value="">Any type</option>{PROPERTY_TYPES.map((type) => <option key={type}>{type}</option>)}</select></label>
-            <label className="grid gap-1.5 text-sm font-medium">Maximum price<select value={maxPrice} onChange={(event) => setMaxPrice(event.target.value)} className="ui-select h-12 w-full rounded-xl border border-slate-200 bg-white pl-3 text-base"><option value="">Any price</option><option value="3000000">Up to ₱3M</option><option value="5000000">Up to ₱5M</option><option value="10000000">Up to ₱10M</option></select></label>
-            <button type="submit" className="ui-button ui-button-primary h-12"><Search size={18} aria-hidden="true" /> Search</button>
+          <form className="mt-3 grid max-w-4xl grid-cols-2 items-end gap-2 sm:mt-5 sm:gap-3 lg:grid-cols-[1.25fr_1fr_1fr_auto]" onSubmit={(event) => { event.preventDefault(); openSearch(); }} aria-label="Find a property">
+            <label className="col-span-2 grid min-w-0 gap-1.5 text-sm font-medium sm:col-span-1">Location<input value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} placeholder="Try Jaro, Iloilo" className="h-12 w-full rounded-xl border border-slate-200 bg-white px-3 text-base" /></label>
+            <label className="grid min-w-0 gap-1.5 text-sm font-medium">Property type<select value={propertyType} onChange={(event) => setPropertyType(event.target.value)} className="ui-select h-12 w-full rounded-xl border border-slate-200 bg-white pl-3 text-base"><option value="">Any type</option>{PROPERTY_TYPES.map((type) => <option key={type}>{type}</option>)}</select></label>
+            <label className="grid min-w-0 gap-1.5 text-sm font-medium">Maximum price<select value={maxPrice} onChange={(event) => setMaxPrice(event.target.value)} className="ui-select h-12 w-full rounded-xl border border-slate-200 bg-white pl-3 text-base"><option value="">Any price</option><option value="3000000">Up to ₱3M</option><option value="5000000">Up to ₱5M</option><option value="10000000">Up to ₱10M</option></select></label>
+            <button type="submit" className="ui-button ui-button-primary col-span-2 sm:col-span-1 sm:h-12"><Search size={18} aria-hidden="true" /> Search</button>
           </form>
         </section>
         <PropertyRail title="Homes you can tour" description="Take a closer look before you visit." properties={tourHomes} loading={listingsLoading} tourPropertyIds={tourPropertyIds} empty="Virtual tours are coming soon." />
-        <div className="my-10 grid gap-3 md:grid-cols-3">
+        <div className="my-5 grid gap-2 sm:my-10 sm:gap-3 md:grid-cols-3">
           <Link href="/buyer/properties" className={styles.quickLink}><Search size={26} /><span><strong>Explore all homes</strong><small>Browse available properties</small></span><ArrowUpRight size={18} /></Link>
           <Link href="/buyer/favorites" className={styles.quickLink}><Heart size={25} aria-hidden="true" /><span><strong>Your favorites</strong><small>{favoriteIds.length} saved {favoriteIds.length === 1 ? "home" : "homes"}</small></span><ArrowUpRight size={18} /></Link>
           <Link href="/buyer/calendar" className={styles.quickLink}><CalendarDays size={26} /><span><strong>Upcoming viewings</strong><small>{upcomingViewings.length} scheduled</small></span><ArrowUpRight size={18} /></Link>

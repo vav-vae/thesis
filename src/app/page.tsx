@@ -112,15 +112,15 @@ export default function HomePage() {
             <div><h2 id="featured-title">Homes you can tour</h2><p>Take a look inside before booking a visit.</p></div>
             <Link href="/buyer/properties?tour=1" className="ui-button ui-button-secondary">View all tours</Link>
           </div>
-          {loading ? <div className={styles.listings} role="status"><span className="sr-only">Loading virtual tours…</span>{[1, 2, 3].map((item) => <Skeleton key={item} className="h-72" />)}</div> : featured.length ? (
+          {loading ? <div className={styles.listings} role="status"><span className="sr-only">Loading virtual tours…</span>{[1, 2, 3].map((item) => <Skeleton key={item} className="h-28 min-[600px]:h-72" />)}</div> : featured.length ? (
             <div className={styles.listings}>
               {featured.map((property) => (
                 <Link key={property.id} href={`/buyer/properties/${property.id}`} className={`ui-card group ${styles.listing}`}>
                   <div className={styles.listingImage}>
-                    {isRemoteImageUrl(property.image) ? <SafeImage src={property.image} alt="" fill sizes="(min-width: 900px) 33vw, (min-width: 600px) 50vw, 100vw" className="object-cover transition-transform group-hover:scale-[1.03] motion-reduce:transform-none" /> : <House size={36} aria-hidden="true" />}
+                    {isRemoteImageUrl(property.image) ? <SafeImage src={property.image} alt="" fill sizes="(min-width: 900px) 33vw, (min-width: 600px) 50vw, 104px" className="object-cover transition-transform group-hover:scale-[1.03] motion-reduce:transform-none" /> : <House size={36} aria-hidden="true" />}
                     <span className={styles.badge}><PlayCircle size={15} aria-hidden="true" />360° tour</span>
                   </div>
-                  <div className="p-5"><h3 className="text-lg font-semibold">{property.title || "Property"}</h3><p className="mt-1 text-sm text-slate-500">{property.location || "Location not specified"}</p><p className="mt-3 font-semibold text-blue-700">{property.price ? `₱${property.price}` : "Contact for price"}</p></div>
+                  <div className={styles.listingCopy}><h3 className="line-clamp-2 text-base font-semibold sm:text-lg">{property.title || "Property"}</h3><p className="mt-0.5 line-clamp-2 text-sm text-slate-500 sm:mt-1">{property.location || "Location not specified"}</p><p className="mt-1 font-semibold text-blue-700 sm:mt-3">{property.price ? `₱${property.price}` : "Contact for price"}</p></div>
                 </Link>
               ))}
             </div>

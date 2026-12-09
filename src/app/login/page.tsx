@@ -130,12 +130,12 @@ export default function LoginPage() {
         <div className="auth-topline"><Link href="/" className="auth-mobile-brand"><AppLogo className="h-10 w-10 object-contain" alt="" /><span>LiBot</span></Link><ThemeToggle /></div>
         <div className="auth-form-wrap">
           <h1 className="auth-title">Sign in to LiBot</h1>
-          <p className="mb-8 mt-3 text-slate-600">Access your account to continue.</p>
+          <p className="mb-5 mt-2 text-slate-600 sm:mb-8 sm:mt-3">Access your account to continue.</p>
 
           {error && <p id="login-error" role="alert" className="mb-6 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm leading-relaxed text-red-700">{error}</p>}
           {notice && <p role="status" className="mb-6 rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm leading-relaxed text-emerald-700">{notice}</p>}
 
-          <form className="space-y-6" onSubmit={(event) => { event.preventDefault(); void login(); }} aria-busy={loading}>
+          <form className="space-y-4 sm:space-y-6" onSubmit={(event) => { event.preventDefault(); void login(); }} aria-busy={loading}>
             <div>
               <label htmlFor="email" className="mb-2 block text-sm font-medium text-slate-800">Email address</label>
               <input
