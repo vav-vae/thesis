@@ -163,6 +163,25 @@ class SphericalTests(unittest.TestCase):
         ):
             _refine_cameras(prepared)
 
+    def test_inconsistent_native_solutions_recover_from_verified_overlaps(self):
+        prepared = prepare_spherical_matches(camera_sweep(), *_detector_and_norm('sift'))
+        _, wrong = cv2.detail_HomographyBasedEstimator().apply(prepared.features, prepared.pairwise, None)
+        for camera in wrong:
+            camera.R = np.eye(3, dtype=np.float32)
+        self.assertFalse(_alignment_quality(prepared, wrong)['valid'])
+        solver = Mock()
+        solver.apply.return_value = (True, wrong)
+
+        with (
+            patch('backend.services.spherical.cv2.detail_BundleAdjusterRay', return_value=solver),
+            patch('backend.services.spherical.cv2.detail_BundleAdjusterReproj', return_value=solver),
+        ):
+            cameras, report = _refine_cameras(prepared)
+
+        self.assertEqual(report['alignment_method'], 'consistent_overlaps')
+        self.assertEqual(len(cameras), len(prepared.features))
+        self.assertTrue(_alignment_quality(prepared, cameras)['valid'])
+
     def test_forty_distinct_photos_generate_without_dropping_views(self):
         poses = [(index * 22.5, 0) for index in range(16)]
         poses += [(index * 30, pitch) for pitch in (-60, 60) for index in range(12)]

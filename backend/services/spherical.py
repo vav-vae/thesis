@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from heapq import heappop, heappush
 from time import perf_counter
 from typing import Callable
 
@@ -367,6 +368,15 @@ def _alignment_correspondences(prepared):
             yield first, second, source, target
 
 
+def _pair_reprojection_error(first_camera, second_camera, source, target):
+    transform = second_camera.K() @ second_camera.R.T @ first_camera.R @ np.linalg.inv(first_camera.K())
+    projected = np.column_stack((source, np.ones(len(source)))) @ transform.T
+    front = projected[:, 2] > 1e-6
+    distances = np.full(len(source), np.inf)
+    distances[front] = np.linalg.norm(projected[front, :2] / projected[front, 2, None] - target[front], axis=1)
+    return float(np.median(distances)), np.mean(front)
+
+
 def _alignment_quality(prepared, cameras):
     """Check fitted cameras against real inlier pixels, including every photo.
 
@@ -386,17 +396,12 @@ def _alignment_quality(prepared, cameras):
     errors, per_photo = [], [[] for _ in range(count)]
     rejected = 0
     for first, second, source, target in _alignment_correspondences(prepared):
-        transform = cameras[second].K() @ cameras[second].R.T @ cameras[first].R @ np.linalg.inv(cameras[first].K())
-        projected = np.column_stack((source, np.ones(len(source)))) @ transform.T
-        front = projected[:, 2] > 1e-6
-        distances = np.full(len(source), np.inf)
-        distances[front] = np.linalg.norm(projected[front, :2] / projected[front, 2, None] - target[front], axis=1)
-        median = float(np.median(distances))
+        median, front_ratio = _pair_reprojection_error(cameras[first], cameras[second], source, target)
         tolerance = max(6., .015 * max(prepared.features[second].img_size))
         errors.append(median)
         per_photo[first].append(median)
         per_photo[second].append(median)
-        if np.mean(front) >= .9 and median <= tolerance * 2:
+        if front_ratio >= .9 and median <= tolerance * 2:
             graph[first].add(second)
             graph[second].add(first)
         else:
@@ -423,11 +428,12 @@ def _nearest_rotations(matrices):
     return left @ right
 
 
-def _refine_ray_rotations(prepared, cameras):
+def _refine_ray_rotations(prepared, cameras, correspondences=None):
     """Refit rotations using Huber-weighted unit rays at the estimated focals."""
     inverse_intrinsics = [np.linalg.inv(camera.K()) for camera in cameras]
     first_indices, second_indices, first_rays, second_rays = [], [], [], []
-    for first, second, source, target in _alignment_correspondences(prepared):
+    for first, second, source, target in (correspondences if correspondences is not None
+                                          else _alignment_correspondences(prepared)):
         for index, pixels, indices, rays in (
             (first, source, first_indices, first_rays), (second, target, second_indices, second_rays),
         ):
@@ -456,6 +462,74 @@ def _refine_ray_rotations(prepared, cameras):
     for camera, rotation in zip(refined, rotations):
         camera.R = rotation.astype(np.float32)
     return refined
+
+
+def _recover_camera_alignment(prepared):
+    """Try rigid pair fits when a projective match has pulled the native solve off course."""
+    correspondences = list(_alignment_correspondences(prepared))
+    inlier_counts = {(report['from_index'], report['to_index']): report['inliers']
+                     for report in prepared.reports}
+    best = None
+    for focal_scale in (.75, .85, .95):
+        cameras = []
+        for feature in prepared.features:
+            camera = cv2.detail.CameraParams()
+            camera.focal, camera.aspect = focal_scale * max(feature.img_size), 1.
+            camera.ppx, camera.ppy = np.asarray(feature.img_size) / 2
+            camera.R = np.eye(3, dtype=np.float32)
+            camera.t = np.zeros((3, 1))
+            cameras.append(camera)
+        inverse_intrinsics = [np.linalg.inv(camera.K()) for camera in cameras]
+        neighbours = [[] for _ in cameras]
+        for first, second, source, target in correspondences:
+            first_rays = np.column_stack((source, np.ones(len(source)))) @ inverse_intrinsics[first].T
+            second_rays = np.column_stack((target, np.ones(len(target)))) @ inverse_intrinsics[second].T
+            first_rays /= np.linalg.norm(first_rays, axis=1, keepdims=True)
+            second_rays /= np.linalg.norm(second_rays, axis=1, keepdims=True)
+            relative = _nearest_rotations((second_rays.T @ first_rays)[None])[0]
+            for _ in range(5):
+                residual = np.linalg.norm(first_rays @ relative.T - second_rays, axis=1)
+                weight = 1 / np.maximum(1., residual / .012)
+                relative = _nearest_rotations(((second_rays * weight[:, None]).T @ first_rays)[None])[0]
+            residual = np.linalg.norm(first_rays @ relative.T - second_rays, axis=1)
+            # Cap the vote of any one match. Repeated tiles can provide many
+            # projective inliers for a pair with weak rotational agreement.
+            cost = (.003 + np.median(residual)) / np.sqrt(min(160, inlier_counts[first, second]))
+            neighbours[first].append((second, relative.T, cost))
+            neighbours[second].append((first, relative, cost))
+
+        distance = np.full(len(cameras), np.inf)
+        distance[0] = 0
+        pending = [(0., 0)]
+        while pending:
+            cost, first = heappop(pending)
+            if cost != distance[first]:
+                continue
+            for second, relative, edge_cost in neighbours[first]:
+                candidate = cost + edge_cost
+                if candidate < distance[second]:
+                    distance[second] = candidate
+                    cameras[second].R = (cameras[first].R @ relative).astype(np.float32)
+                    heappush(pending, (candidate, second))
+        if not np.isfinite(distance).all():
+            continue
+
+        consistent = []
+        for first, second, source, target in correspondences:
+            error, front = _pair_reprojection_error(cameras[first], cameras[second], source, target)
+            if front >= .9 and error <= max(6., .025 * max(prepared.features[second].img_size)):
+                consistent.append((first, second, source, target))
+        refinements = [cameras]
+        if len({index for first, second, _, _ in consistent for index in (first, second)}) == len(cameras):
+            refinements.append(_refine_ray_rotations(prepared, cameras, consistent))
+        for fitted in refinements:
+            # Score the full original match graph, including the links excluded
+            # from the refit. Every camera still needs verified connectivity.
+            quality = _alignment_quality(prepared, fitted)
+            if quality['valid'] and (best is None or
+                    quality['median_reprojection_error_px'] < best[1]['median_reprojection_error_px']):
+                best = fitted, quality
+    return best
 
 
 def _bundle_adjustment_matches(prepared):
@@ -565,6 +639,15 @@ def _refine_cameras(prepared, on_progress=None):
             if refined_quality['valid']:
                 return refined, {"alignment_method": "robust_ray", "alignment_recovered": True, **refined_quality}
     if best_quality and best_quality['median_reprojection_error_px'] is not None:
+        if on_progress:
+            on_progress('Retrying camera alignment with consistent photo overlaps')
+        try:
+            recovered = _recover_camera_alignment(prepared)
+        except (cv2.error, np.linalg.LinAlgError):
+            recovered = None
+        if recovered is not None:
+            fitted, quality = recovered
+            return fitted, {'alignment_method': 'consistent_overlaps', 'alignment_recovered': True, **quality}
         photos = ', '.join(str(index + 1) for index in best_quality['worst_photo_indices'])
         raise StitchingError(f'Photo alignment is inconsistent; the largest errors involve photos {photos}. Review those photos or add overlapping views, then retry with the saved set.')
     raise StitchingError('Camera alignment could not be stabilized. Your photos are still saved on this page. Check for zoom changes or movement between photos, then retry.')
