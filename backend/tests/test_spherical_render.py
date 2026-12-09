@@ -2,12 +2,32 @@ import unittest
 from unittest.mock import patch
 import cv2
 import numpy as np
-from backend.services.spherical import _blend_source_seams, _render_spherical_photos, _seam_ownership, prepare_spherical_matches
+from backend.services.spherical import _blend_source_seams, _render_spherical_photos, _restore_level_ring, _seam_ownership, prepare_spherical_matches
 from backend.services.panorama_service import _detector_and_norm
 from backend.tests.test_spherical import camera_sweep
 
 
 class SphericalRenderTests(unittest.TestCase):
+    def test_level_ring_preserves_foreground_only_with_continuous_coverage(self):
+        images = [np.full((60, 80, 3), 100, np.uint8)] * 6
+        views = ['around'] * 4 + ['top', 'bottom']
+        panorama = np.full((180, 360, 3), 40, np.uint8)
+        evidence = np.full((180, 360), 255, np.uint8)
+        layer = np.full_like(panorama, 120)
+        support = np.zeros_like(evidence)
+        support[65:120] = 255
+        support[65:120, 0] = 0
+        arguments = (images, [None] * 6, [None] * 6, views, panorama, evidence, None)
+        with patch('backend.services.spherical._render_spherical_photos', return_value=(layer, support, 0)) as render:
+            self.assertFalse(_restore_level_ring(*arguments))
+            self.assertTrue(np.all(panorama == 40))
+            support[65:120, 0] = 255
+            self.assertTrue(_restore_level_ring(*arguments))
+            self.assertEqual(len(render.call_args.args[0]), 4)
+        self.assertTrue(np.all(panorama[80:100] == 120))
+        self.assertTrue(np.all(panorama[:42] == 40))
+        self.assertTrue(np.all(panorama[138:] == 40))
+
     def test_blending_suppresses_a_shifted_edge_across_strip_boundary(self):
         height, width = 256, 512
         source = np.full((height, width, 3), 100, np.uint8)

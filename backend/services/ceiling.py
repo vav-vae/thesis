@@ -140,6 +140,47 @@ def fit_ceiling_plane(prepared, indices, anchor, cameras=None, rotations=None, *
     return transforms, quality
 
 
+def _zenith_seam(rot, intrinsic, photo, panorama, evidence, polar, longitude):
+    """Find a join with the overhead photo in a perspective view of the pole."""
+    size = 608
+    focal = size / (2 * np.tan(np.deg2rad(104) / 2))
+    axis = ((np.arange(size, dtype=np.float32) + .5 - size / 2) / focal).astype(np.float32)
+    xx, yy = np.meshgrid(axis, axis)
+    radius = np.hypot(xx, yy)
+    angle = np.arctan(radius)
+    rays = np.stack((xx, -np.ones_like(xx), yy), axis=-1) @ rot @ intrinsic.T
+    front = rays[..., 2] > 1e-6
+    depth = np.where(front, rays[..., 2], 1)
+    mx, my = (rays[..., k] / depth for k in (0, 1))
+    photo_height, photo_width = photo.shape[:2]
+    interior = (front & (mx >= 2) & (mx <= photo_width - 3)
+                & (my >= 2) & (my <= photo_height - 3) & (angle < np.deg2rad(52)))
+    if not np.any(interior):
+        return None
+    reference = cv2.remap(photo, mx, my, cv2.INTER_LINEAR)
+
+    height, width = evidence.shape
+    map_x = ((np.arctan2(xx, yy) / np.pi + 1) * width / 2 - .5).astype(np.float32)
+    map_y = (angle * (height / np.pi) - .5).clip(0).astype(np.float32)
+    original = cv2.remap(panorama, map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
+    original_valid = cv2.remap(evidence, map_x, map_y, cv2.INTER_NEAREST, borderMode=cv2.BORDER_WRAP) > 0
+    original_valid &= ~(interior & (angle < np.deg2rad(10)))
+    masks = [cv2.UMat(mask.astype(np.uint8) * 255) for mask in (original_valid, interior)]
+    finder = cv2.detail_GraphCutSeamFinder('COST_COLOR')
+    output = finder.find([original.astype(np.float32), reference.astype(np.float32)], [(0, 0)] * 2, masks)
+    selected = (masks if output is None else output)[1]
+    selected = (selected.get() if hasattr(selected, 'get') else selected) > 0
+    if not np.any(selected):
+        return None
+    inside = cv2.distanceTransform(selected.astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_5)
+    outside = cv2.distanceTransform((~selected).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_5)
+    photo_edge = cv2.distanceTransform(interior.astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_5)
+    alpha = np.clip(.5 + (inside - outside) / 8, 0, 1) * np.minimum(photo_edge / 6, 1)
+    map_x = (np.tan(polar) * np.sin(longitude) * focal + size / 2 - .5).astype(np.float32)
+    map_y = (np.tan(polar) * np.cos(longitude) * focal + size / 2 - .5).astype(np.float32)
+    return cv2.remap(alpha, map_x, map_y, cv2.INTER_LINEAR)
+
+
 def restore_zenith(prepared, cameras, rotations, capture_views, panorama, evidence, exposure_gains):
     """Use one measured overhead photo across the pole when it covers a full cap."""
     from .spherical import _exposure_lookup
@@ -152,43 +193,70 @@ def restore_zenith(prepared, cameras, rotations, capture_views, panorama, eviden
 
     height, width = evidence.shape
     polar = (np.arange(height, dtype=np.float32) + .5) * (180 / height)
-    polar = polar[polar < 18, None]
-    if not len(polar):
+    polar = polar[polar < 52, None]
+    required = polar[:, 0] < 18
+    if not np.any(required):
         return None
+    polar = np.deg2rad(polar)
     longitude = ((np.arange(width, dtype=np.float32) + .5) / width * 2 - 1) * np.pi
-    sin_polar = np.sin(np.deg2rad(polar))
+    sin_polar = np.sin(polar)
     world = np.stack(np.broadcast_arrays(
         sin_polar * np.sin(longitude),
-        -np.cos(np.deg2rad(polar)),
+        -np.cos(polar),
         sin_polar * np.cos(longitude),
     ), axis=-1)
 
     for index in candidates:
         image = prepared.working[index]
-        rays = world @ rotations[index] @ cameras[index].K().astype(np.float32).T
-        depth = rays[..., 2]
-        if np.any(depth <= 1e-6):
-            continue
+        rotation, intrinsic = rotations[index], cameras[index].K().astype(np.float32)
+        rays = world @ rotation @ intrinsic.T
+        front = rays[..., 2] > 1e-6
+        depth = np.where(front, rays[..., 2], 1)
         map_x = rays[..., 0] / depth
         map_y = rays[..., 1] / depth
         image_height, image_width = image.shape[:2]
         margin = .03 * min(image_height, image_width)
-        if (map_x.min() < margin or map_x.max() > image_width - 1 - margin
-                or map_y.min() < margin or map_y.max() > image_height - 1 - margin):
+        interior = (front & (map_x >= margin) & (map_x <= image_width - 1 - margin)
+                    & (map_y >= margin) & (map_y <= image_height - 1 - margin))
+        if not interior[required].all():
             continue
 
-        cap = cv2.remap(image, map_x, map_y, cv2.INTER_LINEAR)
-        cap = cv2.LUT(cap, _exposure_lookup(exposure_gains[index]))
-        alpha = np.clip((18 - polar) / 8, 0, 1)
-        alpha = alpha * alpha * (3 - 2 * alpha)
-        covered = evidence[:len(polar)]
-        # In the feather band, use the overhead source directly where the
-        # original stitch has no photographic coverage.
-        alpha = np.where(covered == 0, 1, alpha)[..., None]
-        target = panorama[:len(polar)]
-        target[:] = np.rint(cap * alpha + target * (1 - alpha)).astype(np.uint8)
-        covered[:] = 255
-        return index
+        image = cv2.LUT(image, _exposure_lookup(exposure_gains[index]))
+        try:
+            blend = _zenith_seam(rotation, intrinsic, image, panorama, evidence, polar, longitude)
+        except cv2.error:
+            blend = None
+        valid = front & (map_x >= 0) & (map_x <= image_width - 1) & (map_y >= 0) & (map_y <= image_height - 1)
+        adaptive = blend is not None
+        if not adaptive:
+            # Keep the original pole correction when a seam cannot be fit.
+            blend = np.clip((18 - np.rad2deg(polar[required])) / 8, 0, 1)
+            blend = blend ** 2 * (3 - 2 * blend)
+            valid = valid[required]
+        else:
+            blend[~valid] = 0
+        count = len(valid)
+        covered = evidence[:count]
+        missing = valid & (covered == 0)
+        blend = np.where(missing, 1, blend)[..., None]
+        for start in range(0, count, 128):
+            rows = slice(start, min(start + 128, count))
+            cap = cv2.remap(image, map_x[rows], map_y[rows], cv2.INTER_LINEAR)
+            weight = blend[rows]
+            target = panorama[rows]
+            if adaptive:
+                # A nearby blade can move across the ceiling between photos.
+                # Protect the direct overhead core, then retain the main
+                # stitch wherever blending would show both positions.
+                difference = np.max(np.abs(cap.astype(np.int16) - target), axis=-1)
+                disagreement = np.clip((difference.astype(np.float32) - 8) / 24, 0, 1)
+                outside_core = np.clip((np.rad2deg(polar[rows]) - 10) / 6, 0, 1)
+                disagreement *= outside_core
+                disagreement[missing[rows]] = 0
+                weight = weight * (1 - disagreement[..., None])
+            panorama[rows] = np.rint(cap * weight + target * (1 - weight)).astype(np.uint8)
+        covered[valid] = 255
+        return {'reference_index': index, 'polar_limit_degrees': 52 if adaptive else 18}
     return None
 
 

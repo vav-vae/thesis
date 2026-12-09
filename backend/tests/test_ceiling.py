@@ -64,9 +64,10 @@ class CeilingTests(unittest.TestCase):
         chosen = restore_zenith(
             prepared, [camera], [rotation], ['top'], panorama, evidence, [[1., 1., 1.]],
         )
-        self.assertEqual(chosen, 0)
-        self.assertTrue(np.all(panorama[:10] == 120))
-        self.assertTrue(np.all(panorama[18:] == 40))
+        self.assertEqual(chosen['reference_index'], 0)
+        self.assertEqual(chosen['polar_limit_degrees'], 52)
+        self.assertTrue(np.all(panorama[:7] == 120))
+        self.assertTrue(np.all(panorama[17:] == 40))
         self.assertTrue(np.all(evidence[0] == 255))
 
         # A narrow photo cannot supply the full angular cap.
@@ -76,6 +77,19 @@ class CeilingTests(unittest.TestCase):
             prepared, [camera], [rotation], ['top'], panorama, evidence, [[1., 1., 1.]],
         ))
         self.assertTrue(np.all(panorama == 40))
+
+    def test_overhead_photo_keeps_the_small_cap_when_seam_finding_fails(self):
+        camera = cv2.detail.CameraParams()
+        camera.focal, camera.aspect, camera.ppx, camera.ppy = 200., 1., 160., 120.
+        rotation = cv2.Rodrigues(np.float64([np.pi / 2, 0, 0]))[0].astype(np.float32)
+        prepared = SimpleNamespace(working=[np.full((240, 320, 3), 120, np.uint8)])
+        panorama = np.full((180, 360, 3), 40, np.uint8)
+        evidence = np.full((180, 360), 255, np.uint8)
+        with patch('backend.services.ceiling._zenith_seam', side_effect=cv2.error):
+            result = restore_zenith(prepared, [camera], [rotation], ['top'], panorama, evidence, [[1., 1., 1.]])
+        self.assertEqual(result['polar_limit_degrees'], 18)
+        self.assertTrue(np.all(panorama[:10] == 120))
+        self.assertTrue(np.all(panorama[18:] == 40))
 
     def test_each_native_keypoint_vector_is_converted_once_per_correction(self):
         prepared, _, _ = ceiling_fixture(7)

@@ -985,6 +985,35 @@ def _render_spherical_photos(working, cameras, rotations, width=4096, height=204
     return panorama, np.where(weights > 0, 255, 0).astype(np.uint8), sampled
 
 
+def _restore_level_ring(working, cameras, rotations, capture_views, panorama, evidence, on_progress):
+    """Keep nearby wall features in the level sweep where it has full support."""
+    from .ceiling import _feather_layer
+
+    level = [i for i, view in enumerate(capture_views or []) if view == 'around']
+    if len(level) < 4 or len(level) == len(working):
+        return False
+    height, width = evidence.shape
+    try:
+        layer, support, _ = _render_spherical_photos(
+            [working[i] for i in level], [cameras[i] for i in level], [rotations[i] for i in level],
+            width, height, seam_aware=True, polar_limit=138, on_progress=on_progress,
+        )
+    except cv2.error:
+        return False
+    inner, outer = round(height * 75 / 180), round(height * 107 / 180)
+    band = support[inner:outer] > 0
+    if not band.size or np.min(np.mean(band, axis=0)) < .95:
+        return False
+
+    bottom = int(np.ceil(height * 138 / 180))
+    polar = (np.arange(bottom, dtype=np.float32) + .5) * (180 / height)
+    start = np.clip((polar - 42) / 17, 0, 1)
+    end = np.clip((138 - polar) / 18, 0, 1)
+    weight = start ** 2 * (3 - 2 * start) * end ** 2 * (3 - 2 * end)
+    _feather_layer(panorama, evidence, layer, support, weight, edge_degrees=6)
+    return True
+
+
 def reconstruct_sphere(images, detector, norm, ratio_threshold, ransac_threshold, *, prepared: SphericalMatches | None = None, capture_views=None, on_progress: Callable[[str], None] | None = None):
     """Estimate camera rotations jointly, then feather onto a true 360 x 180 canvas.
 
@@ -1040,6 +1069,11 @@ def reconstruct_sphere(images, detector, norm, ratio_threshold, ransac_threshold
             working, cameras, rotations, width, height, on_progress, seam_aware=True,
             report=render_report, capture_views=capture_views,
         )
+        if alignment_report.get('alignment_method') == 'consistent_overlaps':
+            progress = (lambda stage: on_progress(f'Level photos: {stage}')) if on_progress else None
+            render_report['level_ring_applied'] = _restore_level_ring(
+                working, cameras, rotations, capture_views, panorama, evidence, progress,
+            )
         from .ceiling import correct_ceiling, restore_zenith
         panorama, evidence, ceiling_report = correct_ceiling(prepared, cameras, rotations, capture_views, panorama, evidence, on_progress)
         if not ceiling_report['applied']:
@@ -1052,8 +1086,7 @@ def reconstruct_sphere(images, detector, norm, ratio_threshold, ransac_threshold
                     **{key: value for key, value in ceiling_report.items() if key != 'reason'},
                     'applied': True,
                     'method': 'single_overhead_photo',
-                    'reference_index': reference,
-                    'polar_limit_degrees': 18,
+                    **reference,
                     'plane_skip_reason': ceiling_report['reason'],
                 }
         render_report['ceiling_alignment'] = ceiling_report
