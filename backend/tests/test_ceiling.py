@@ -152,7 +152,7 @@ class CeilingTests(unittest.TestCase):
         self.assertTrue(np.all(original == 40))
         np.testing.assert_array_equal(covered, evidence)
 
-    def test_correction_feathers_irregular_coverage_across_panorama_wrap(self):
+    def test_correction_accepts_a_covered_core_and_feathers_gaps_in_the_transition(self):
         prepared, _, _ = ceiling_fixture(7)
         camera = cv2.detail.CameraParams()
         camera.focal, camera.aspect, camera.ppx, camera.ppy = 200., 1., 160., 120.
@@ -164,12 +164,16 @@ class CeilingTests(unittest.TestCase):
         cap_evidence = np.zeros_like(evidence)
         cap_evidence[:66] = 255
         cap_evidence[30:66, -3:] = 0
+        cap_evidence[30:66, 200:350] = 0
         evidence[56, 60] = 0
 
         with patch('backend.services.spherical._render_spherical_photos', return_value=(cap, cap_evidence, 0)):
             result, covered, report = correct_ceiling(prepared, cameras, [rotation] * 7, ['top'] * 7, original, evidence)
 
         self.assertTrue(report['applied'], report)
+        self.assertEqual(report['cap_coverage_ratio'], 1)
+        self.assertEqual(report['cap_coverage_limit_degrees'], 28)
+        self.assertEqual(result[34, 240, 0], 40)
         self.assertEqual(result[34, -1, 0], 40)
         self.assertLess(result[34, 0, 0], result[34, 4, 0])
         self.assertLess(result[34, 4, 0], result[34, 10, 0])

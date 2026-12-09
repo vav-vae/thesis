@@ -361,7 +361,11 @@ def correct_ceiling(prepared, cameras, rotations, capture_views, panorama, evide
         panorama.shape[1], panorama.shape[0], seam_aware=True, polar_limit=66, on_progress=progress,
         seam_mode="center", reference_index=selected.index(anchor),
     )
-    core_bottom = max(1, round(evidence.shape[0] * 40 / 180))
+    # Require coverage across the fully replaced core. The transition ring
+    # can keep the original stitch where the verified plane has no evidence.
+    height = evidence.shape[0]
+    core_degrees = 28
+    core_bottom = max(1, round(height * core_degrees / 180))
     original_core = evidence[:core_bottom] > 0
     supported_core = (cap_evidence[:core_bottom] > 0) & original_core
     ratio = np.count_nonzero(supported_core) / max(1, np.count_nonzero(original_core))
@@ -372,10 +376,9 @@ def correct_ceiling(prepared, cameras, rotations, capture_views, panorama, evide
     # search limit, where it can project recessed trim and walls onto the
     # wrong surface. Fade at actual coverage edges as well, since the
     # verified photos can stop short of the angular limit at any longitude.
-    height = evidence.shape[0]
     bottom = int(np.ceil(height * 66 / 180))
     polar = (np.arange(bottom, dtype=np.float32) + .5) * (180 / height)
-    angular_weight = np.clip((42 - polar) / (42 - 28), 0, 1)
+    angular_weight = np.clip((42 - polar) / (42 - core_degrees), 0, 1)
     result = panorama.copy()
     combined = evidence.copy()
     _feather_layer(result, combined, cap, cap_evidence,
@@ -386,6 +389,7 @@ def correct_ceiling(prepared, cameras, rotations, capture_views, panorama, evide
     )
     return result, combined, {
         **quality, 'applied': True, 'method': 'verified_ceiling_plane',
-        'polar_limit_degrees': 66, 'overlap_blend_limit_degrees': 42,
+        'polar_limit_degrees': 66, 'cap_coverage_limit_degrees': core_degrees,
+        'overlap_blend_limit_degrees': 42,
         'upper_wall_ring_applied': bridge_applied,
     }
