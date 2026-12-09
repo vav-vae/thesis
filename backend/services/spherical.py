@@ -957,8 +957,22 @@ def reconstruct_sphere(images, detector, norm, ratio_threshold, ransac_threshold
             working, cameras, rotations, width, height, on_progress, seam_aware=True,
             report=render_report, capture_views=capture_views,
         )
-        from .ceiling import correct_ceiling
+        from .ceiling import correct_ceiling, restore_zenith
         panorama, evidence, ceiling_report = correct_ceiling(prepared, cameras, rotations, capture_views, panorama, evidence, on_progress)
+        if not ceiling_report['applied']:
+            reference = restore_zenith(
+                prepared, cameras, rotations, capture_views, panorama, evidence,
+                render_report['exposure_gains'],
+            )
+            if reference is not None:
+                ceiling_report = {
+                    **{key: value for key, value in ceiling_report.items() if key != 'reason'},
+                    'applied': True,
+                    'method': 'single_overhead_photo',
+                    'reference_index': reference,
+                    'polar_limit_degrees': 18,
+                    'plane_skip_reason': ceiling_report['reason'],
+                }
         render_report['ceiling_alignment'] = ceiling_report
     except cv2.error as error:
         raise StitchingError('Spherical camera alignment failed. Retake overlapping images from one fixed position.') from error

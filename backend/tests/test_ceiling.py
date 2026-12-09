@@ -5,7 +5,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from backend.services.ceiling import correct_ceiling, fit_ceiling_plane, project_points
+from backend.services.ceiling import correct_ceiling, fit_ceiling_plane, project_points, restore_zenith
 
 
 def ceiling_fixture(count=7, corrupt=False):
@@ -27,6 +27,32 @@ def ceiling_fixture(count=7, corrupt=False):
 
 
 class CeilingTests(unittest.TestCase):
+    def test_overhead_photo_replaces_pole_without_changing_surrounding_rows(self):
+        camera = cv2.detail.CameraParams()
+        camera.focal, camera.aspect, camera.ppx, camera.ppy = 200., 1., 160., 120.
+        rotation = cv2.Rodrigues(np.float64([np.pi / 2, 0, 0]))[0].astype(np.float32)
+        photo = np.full((240, 320, 3), 120, np.uint8)
+        prepared = SimpleNamespace(working=[photo])
+        panorama = np.full((180, 360, 3), 40, np.uint8)
+        evidence = np.full((180, 360), 255, np.uint8)
+        evidence[0] = 0
+
+        chosen = restore_zenith(
+            prepared, [camera], [rotation], ['top'], panorama, evidence, [[1., 1., 1.]],
+        )
+        self.assertEqual(chosen, 0)
+        self.assertTrue(np.all(panorama[:10] == 120))
+        self.assertTrue(np.all(panorama[18:] == 40))
+        self.assertTrue(np.all(evidence[0] == 255))
+
+        # A narrow photo cannot supply the full angular cap.
+        camera.focal = 1000.
+        panorama[:] = 40
+        self.assertIsNone(restore_zenith(
+            prepared, [camera], [rotation], ['top'], panorama, evidence, [[1., 1., 1.]],
+        ))
+        self.assertTrue(np.all(panorama == 40))
+
     def test_each_native_keypoint_vector_is_converted_once_per_correction(self):
         prepared, _, _ = ceiling_fixture(7)
         class NativeFeature:

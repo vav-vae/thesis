@@ -140,6 +140,58 @@ def fit_ceiling_plane(prepared, indices, anchor, cameras=None, rotations=None, *
     return transforms, quality
 
 
+def restore_zenith(prepared, cameras, rotations, capture_views, panorama, evidence, exposure_gains):
+    """Use one measured overhead photo across the pole when it covers a full cap."""
+    from .spherical import _exposure_lookup
+
+    candidates = [i for i, view in enumerate(capture_views or [])
+                  if view == 'top' and -rotations[i][1, 2] >= .85]
+    candidates.sort(key=lambda i: rotations[i][1, 2])
+    if not candidates:
+        return None
+
+    height, width = evidence.shape
+    polar = (np.arange(height, dtype=np.float32) + .5) * (180 / height)
+    polar = polar[polar < 18, None]
+    if not len(polar):
+        return None
+    longitude = ((np.arange(width, dtype=np.float32) + .5) / width * 2 - 1) * np.pi
+    sin_polar = np.sin(np.deg2rad(polar))
+    world = np.stack(np.broadcast_arrays(
+        sin_polar * np.sin(longitude),
+        -np.cos(np.deg2rad(polar)),
+        sin_polar * np.cos(longitude),
+    ), axis=-1)
+
+    for index in candidates:
+        image = prepared.working[index]
+        rays = world @ rotations[index] @ cameras[index].K().astype(np.float32).T
+        depth = rays[..., 2]
+        if np.any(depth <= 1e-6):
+            continue
+        map_x = rays[..., 0] / depth
+        map_y = rays[..., 1] / depth
+        image_height, image_width = image.shape[:2]
+        margin = .03 * min(image_height, image_width)
+        if (map_x.min() < margin or map_x.max() > image_width - 1 - margin
+                or map_y.min() < margin or map_y.max() > image_height - 1 - margin):
+            continue
+
+        cap = cv2.remap(image, map_x, map_y, cv2.INTER_LINEAR)
+        cap = cv2.LUT(cap, _exposure_lookup(exposure_gains[index]))
+        alpha = np.clip((18 - polar) / 8, 0, 1)
+        alpha = alpha * alpha * (3 - 2 * alpha)
+        covered = evidence[:len(polar)]
+        # In the feather band, use the overhead source directly where the
+        # original stitch has no photographic coverage.
+        alpha = np.where(covered == 0, 1, alpha)[..., None]
+        target = panorama[:len(polar)]
+        target[:] = np.rint(cap * alpha + target * (1 - alpha)).astype(np.uint8)
+        covered[:] = 255
+        return index
+    return None
+
+
 def correct_ceiling(prepared, cameras, rotations, capture_views, panorama, evidence, on_progress=None):
     """Replace only the supported zenith cap using a verified ceiling plane."""
     indices = [i for i, view in enumerate(capture_views or [])
