@@ -188,6 +188,11 @@ export default function AdminPage() {
   const [actionId, setActionId] = useState<string | null>(null);
   const [selectedBroker, setSelectedBroker] = useState<PlatformUser | null>(null);
   const [selectedProperty, setSelectedProperty] = useState<PropertyListing | null>(null);
+  const [propertyToRemove, setPropertyToRemove] = useState<PropertyListing | null>(null);
+  const [removalError, setRemovalError] = useState("");
+  const removalDialogRef = useRef<HTMLDialogElement>(null);
+  const cancelRemovalRef = useRef<HTMLButtonElement>(null);
+  const removingProperty = propertyToRemove !== null && actionId === propertyToRemove.id;
   const [rejectionReason, setRejectionReason] = useState("");
   const [actionError, setActionError] = useState("");
   const [search, setSearch] = useState("");
@@ -423,16 +428,33 @@ export default function AdminPage() {
     }
   };
 
+  useEffect(() => {
+    if (!propertyToRemove) return;
+    removalDialogRef.current?.showModal();
+    cancelRemovalRef.current?.focus();
+  }, [propertyToRemove]);
+
+  const requestPropertyRemoval = (property: PropertyListing) => {
+    setRemovalError("");
+    setPropertyToRemove(property);
+  };
+
+  const closePropertyRemoval = () => {
+    removalDialogRef.current?.close();
+    setPropertyToRemove(null);
+  };
+
   const removeProperty = async (property: PropertyListing) => {
-    if (!window.confirm(`Remove “${property.title || "this listing"}”? This cannot be undone.`)) return;
+    setRemovalError("");
     setActionId(property.id);
     try {
       await deleteDoc(doc(db, "properties", property.id));
       setProperties((current) => current.filter((item) => item.id !== property.id));
       setSelectedProperty(null);
+      closePropertyRemoval();
     } catch (error) {
       console.error("Unable to remove property:", error);
-      setActionError("The property could not be removed.");
+      setRemovalError("The listing could not be removed. Try again.");
     } finally {
       setActionId(null);
     }
@@ -551,7 +573,7 @@ export default function AdminPage() {
             />
           )}
           {section === "verification" && <VerificationQueue brokers={filterUsers(brokers)} search={search} onSearch={setSearch} onReview={setSelectedBroker} />}
-          {section === "properties" && <PropertyManagement properties={properties} onView={setSelectedProperty} onToggleArchive={togglePropertyArchive} onRemove={removeProperty} actionId={actionId} />}
+          {section === "properties" && <PropertyManagement properties={properties} onView={setSelectedProperty} onToggleArchive={togglePropertyArchive} onRemove={requestPropertyRemoval} actionId={actionId} />}
           {section === "reports" && <ReportManagement reports={reports} users={users} actionId={actionId} onStatus={requestReportStatus} onDeactivate={deactivateReportedUser} />}
           {section === "profile" && <AdminProfile admin={admin} onUpdate={setAdmin} />}
           {section === "tourLogs" && <TourLogMonitor />}
@@ -569,7 +591,40 @@ export default function AdminPage() {
           working={actionId === selectedBroker.id}
         />
       )}
-      {selectedProperty && <PropertyModal property={selectedProperty} onClose={() => setSelectedProperty(null)} onRemove={() => removeProperty(selectedProperty)} working={actionId === selectedProperty.id} />}
+      {selectedProperty && <PropertyModal property={selectedProperty} onClose={() => setSelectedProperty(null)} onRemove={() => requestPropertyRemoval(selectedProperty)} working={actionId === selectedProperty.id} />}
+      <dialog
+        ref={removalDialogRef}
+        role="alertdialog"
+        aria-labelledby="remove-property-title"
+        aria-describedby="remove-property-description"
+        className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-primary)] p-5 text-[var(--color-text)] shadow-2xl backdrop:bg-slate-950/60 sm:p-6"
+        onCancel={(event) => {
+          event.preventDefault();
+          if (!removingProperty) closePropertyRemoval();
+        }}
+      >
+        <span className="mb-4 inline-flex size-11 items-center justify-center rounded-full bg-red-100 text-red-700">
+          <Trash2 size={21} aria-hidden="true" />
+        </span>
+        <h2 id="remove-property-title" className="text-xl font-semibold">Remove property listing?</h2>
+        <p id="remove-property-description" className="mt-2 break-words text-sm leading-6 text-[var(--color-text-secondary)]">
+          <strong className="text-[var(--color-text)]">{propertyToRemove?.title || "Untitled property"}</strong>{" "}
+          will be permanently removed. This action cannot be undone.
+        </p>
+        {removalError && <p role="alert" className="mt-4 rounded-lg bg-red-100 px-3 py-2 text-sm text-red-800">{removalError}</p>}
+        <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-[var(--color-border)] pt-4">
+          <button ref={cancelRemovalRef} type="button" className="ui-button ui-button-secondary disabled:opacity-50" disabled={removingProperty} onClick={closePropertyRemoval}>Cancel</button>
+          <button
+            type="button"
+            className="ui-button bg-red-700 text-white hover:bg-red-800 disabled:opacity-60"
+            disabled={removingProperty || !propertyToRemove}
+            onClick={() => { if (propertyToRemove) void removeProperty(propertyToRemove); }}
+          >
+            {removingProperty ? "Removing…" : "Remove listing"}
+          </button>
+        </div>
+        <span role="status" className="sr-only">{removingProperty ? "Removing listing" : ""}</span>
+      </dialog>
       {reportDecision && <ReportDecisionModal decision={reportDecision} note={reportNote} onNote={setReportNote} error={actionError} working={actionId === reportDecision.report.id} onClose={() => { if (actionId !== reportDecision.report.id) { setReportDecision(null); setReportNote(""); setActionError(""); } }} onConfirm={() => void updateReportStatus(reportDecision.report, reportDecision.status, reportNote)} />}
     </div>
     </WorkspaceFrame>
