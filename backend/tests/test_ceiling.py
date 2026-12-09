@@ -5,7 +5,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from backend.services.ceiling import correct_ceiling, fit_ceiling_plane, project_points, restore_zenith
+from backend.services.ceiling import _feather_upper_wall_ring, correct_ceiling, fit_ceiling_plane, project_points, restore_zenith
 
 
 def ceiling_fixture(count=7, corrupt=False):
@@ -27,6 +27,30 @@ def ceiling_fixture(count=7, corrupt=False):
 
 
 class CeilingTests(unittest.TestCase):
+    def test_upper_wall_correction_requires_a_continuous_ring(self):
+        rotation = cv2.Rodrigues(np.float64([np.deg2rad(30), 0, 0]))[0].astype(np.float32)
+        prepared = SimpleNamespace(working=[np.zeros((10, 10, 3), np.uint8)] * 4)
+        panorama = np.full((180, 360, 3), 40, np.uint8)
+        evidence = np.full((180, 360), 255, np.uint8)
+        layer = np.full_like(panorama, 120)
+        layer_evidence = np.zeros_like(evidence)
+        layer_evidence[34:78] = 255
+        layer_evidence[34:78, 30:40] = 0
+
+        with patch('backend.services.spherical._render_spherical_photos', return_value=(layer, layer_evidence, 0)):
+            self.assertFalse(_feather_upper_wall_ring(
+                prepared, [None] * 4, [rotation] * 4, ['top'] * 4, panorama, evidence, None,
+            ))
+            self.assertTrue(np.all(panorama == 40))
+            layer_evidence[34:78] = 255
+            self.assertTrue(_feather_upper_wall_ring(
+                prepared, [None] * 4, [rotation] * 4, ['top'] * 4, panorama, evidence, None,
+            ))
+
+        self.assertTrue(np.all(panorama[46:68] == 120))
+        self.assertTrue(np.all(panorama[:34] == 40))
+        self.assertTrue(np.all(panorama[78:] == 40))
+
     def test_overhead_photo_replaces_pole_without_changing_surrounding_rows(self):
         camera = cv2.detail.CameraParams()
         camera.focal, camera.aspect, camera.ppx, camera.ppy = 200., 1., 160., 120.
@@ -109,10 +133,35 @@ class CeilingTests(unittest.TestCase):
             result, covered, report = correct_ceiling(prepared, cameras, rotations, ['top'] * 7, original, evidence)
         self.assertTrue(report['applied'], report)
         self.assertEqual(render.call_args.kwargs['polar_limit'], 66)
-        self.assertTrue(np.all(result[:58] == 120))
-        np.testing.assert_array_equal(result[66:], original[66:])
+        self.assertTrue(np.all(result[:28] == 120))
+        np.testing.assert_array_equal(result[42:], original[42:])
         self.assertTrue(np.all(original == 40))
         np.testing.assert_array_equal(covered, evidence)
+
+    def test_correction_feathers_irregular_coverage_across_panorama_wrap(self):
+        prepared, _, _ = ceiling_fixture(7)
+        camera = cv2.detail.CameraParams()
+        camera.focal, camera.aspect, camera.ppx, camera.ppy = 200., 1., 160., 120.
+        cameras = [camera] * 7
+        rotation = cv2.Rodrigues(np.float64([np.pi / 2, 0, 0]))[0].astype(np.float32)
+        original = np.full((180, 360, 3), 40, np.uint8)
+        evidence = np.full((180, 360), 255, np.uint8)
+        cap = np.full_like(original, 120)
+        cap_evidence = np.zeros_like(evidence)
+        cap_evidence[:66] = 255
+        cap_evidence[30:66, -3:] = 0
+        evidence[56, 60] = 0
+
+        with patch('backend.services.spherical._render_spherical_photos', return_value=(cap, cap_evidence, 0)):
+            result, covered, report = correct_ceiling(prepared, cameras, [rotation] * 7, ['top'] * 7, original, evidence)
+
+        self.assertTrue(report['applied'], report)
+        self.assertEqual(result[34, -1, 0], 40)
+        self.assertLess(result[34, 0, 0], result[34, 4, 0])
+        self.assertLess(result[34, 4, 0], result[34, 10, 0])
+        self.assertEqual(result[34, 10, 0], result[34, 180, 0])
+        self.assertEqual(result[56, 60, 0], 120)
+        self.assertEqual(covered[56, 60], 255)
 
     def test_overhead_reference_wins_against_seam_owner_in_either_order(self):
         from backend.services.spherical import _render_spherical_photos

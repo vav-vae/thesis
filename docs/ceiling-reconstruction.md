@@ -15,9 +15,17 @@ plane leaves the global result intact and records its reason in
 
 Within this cap, source selection favours the reference photo's interior and
 the centres of surrounding aligned photos. This avoids dividing a light fitting
-or recessed trim between several slightly different views. The correction fades
-between 58 and 66 degrees from the zenith; wall and floor rows remain unchanged.
-Pyramid memory is bounded to the actual supported rows.
+or recessed trim between several slightly different views. Where both renders
+have photo coverage, the correction fades between 28 and 42 degrees from the
+zenith and feathers inward from irregular photo boundaries, including across
+the longitude wrap. Where the main render has a gap, verified ceiling photos
+can still supply evidence up to 66 degrees from the zenith. Pyramid memory is
+bounded to the actual supported rows.
+
+For guided captures with a continuous ring of moderately upward-facing photos,
+the ceiling-to-wall joint gets a separate seam selection pass using that ring.
+The stitcher feathers the result into the main view and skips this pass when
+the middle of the ring has a coverage gap.
 
 Regression tests cover false repeated-trim links, missing loop evidence, cap
 coverage and isolation, unchanged masks, uniform-ceiling padding halos, and the

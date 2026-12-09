@@ -192,6 +192,53 @@ def restore_zenith(prepared, cameras, rotations, capture_views, panorama, eviden
     return None
 
 
+def _feather_layer(panorama, evidence, layer, layer_evidence, angular_weight, edge_degrees):
+    """Composite photographed pixels without a hard cut at a source boundary."""
+    bottom = len(angular_weight)
+    support = layer_evidence[:bottom] > 0
+    feather_px = max(1, int(np.ceil(evidence.shape[0] * edge_degrees / 180)))
+    wrapped = cv2.copyMakeBorder(support.astype(np.uint8), 0, 0, feather_px, feather_px, cv2.BORDER_WRAP)
+    bounded = cv2.copyMakeBorder(wrapped, 0, 1, 0, 0, cv2.BORDER_CONSTANT)
+    distance = cv2.distanceTransform(bounded, cv2.DIST_L2, cv2.DIST_MASK_5)[:-1, feather_px:-feather_px]
+    edge_weight = np.minimum(distance / feather_px, 1)
+    alpha = angular_weight[:, None] * edge_weight ** 2 * (3 - 2 * edge_weight)
+    alpha[support & (evidence[:bottom] == 0)] = 1
+    for start in range(0, bottom, 128):
+        rows = slice(start, min(start + 128, bottom))
+        weight = alpha[rows, :, None]
+        panorama[rows] = np.rint(layer[rows] * weight + panorama[rows] * (1 - weight)).astype(np.uint8)
+    np.maximum(evidence[:bottom], layer_evidence[:bottom], out=evidence[:bottom])
+
+
+def _feather_upper_wall_ring(prepared, cameras, rotations, capture_views, panorama, evidence, progress):
+    """Prefer the middle of the pitched sweep at the ceiling-to-wall joint."""
+    from .spherical import _render_spherical_photos
+
+    bridge = [i for i, view in enumerate(capture_views)
+              if view == 'top' and .28 <= -rotations[i][1, 2] < .65]
+    if len(bridge) < 4:
+        return False
+    height, width = evidence.shape
+    ring, ring_evidence, _ = _render_spherical_photos(
+        [prepared.working[i] for i in bridge], [cameras[i] for i in bridge],
+        [rotations[i] for i in bridge], width, height, seam_aware=True, polar_limit=78,
+        on_progress=progress,
+    )
+    # A partial sweep would paste isolated photo shapes across the ceiling.
+    # Only use it when coverage is continuous around the widest part of the ring.
+    start, stop = round(height * 46 / 180), round(height * 68 / 180)
+    band = ring_evidence[start:stop] > 0
+    if not band.size or np.min(np.mean(band, axis=0)) < .95:
+        return False
+    bottom = int(np.ceil(height * 78 / 180))
+    polar = (np.arange(bottom, dtype=np.float32) + .5) * (180 / height)
+    inner = np.clip((polar - 34) / (46 - 34), 0, 1)
+    outer = np.clip((78 - polar) / (78 - 68), 0, 1)
+    weight = inner ** 2 * (3 - 2 * inner) * outer ** 2 * (3 - 2 * outer)
+    _feather_layer(panorama, evidence, ring, ring_evidence, weight, edge_degrees=5)
+    return True
+
+
 def correct_ceiling(prepared, cameras, rotations, capture_views, panorama, evidence, on_progress=None):
     """Replace only the supported zenith cap using a verified ceiling plane."""
     indices = [i for i, view in enumerate(capture_views or [])
@@ -253,19 +300,24 @@ def correct_ceiling(prepared, cameras, rotations, capture_views, panorama, evide
     quality['cap_coverage_ratio'] = round(float(ratio), 4)
     if ratio < .95:
         return panorama, evidence, {**quality, **skipped, 'reason': 'Reference plane lacks ceiling coverage'}
-    # All selected photos now share the reference plane's geometry.
-    # Feather the cap only where both real-photo renders have evidence.
-    polar = (np.arange(panorama.shape[0]) + .5) / panorama.shape[0] * 180
-    alpha = np.clip((66 - polar) / 8, 0, 1)[:, None]
-    alpha = alpha * alpha * (3 - 2 * alpha)
-    alpha = np.broadcast_to(alpha, evidence.shape).copy()
-    alpha[cap_evidence == 0] = 0
-    alpha[(cap_evidence > 0) & (evidence == 0)] = 1
+    # The plane is fitted to the ceiling. End its blend before the wider
+    # search limit, where it can project recessed trim and walls onto the
+    # wrong surface. Fade at actual coverage edges as well, since the
+    # verified photos can stop short of the angular limit at any longitude.
+    height = evidence.shape[0]
+    bottom = int(np.ceil(height * 66 / 180))
+    polar = (np.arange(bottom, dtype=np.float32) + .5) * (180 / height)
+    angular_weight = np.clip((42 - polar) / (42 - 28), 0, 1)
     result = panorama.copy()
-    rows = np.flatnonzero(np.any(alpha > 0, axis=1))
-    if len(rows):
-        bottom = int(rows[-1]) + 1
-        weight = alpha[:bottom, :, None]
-        result[:bottom] = np.clip(cap[:bottom] * weight + panorama[:bottom] * (1 - weight), 0, 255).astype(np.uint8)
-    combined = np.maximum(evidence, cap_evidence)
-    return result, combined, {**quality, 'applied': True, 'method': 'verified_ceiling_plane', 'polar_limit_degrees': 66}
+    combined = evidence.copy()
+    _feather_layer(result, combined, cap, cap_evidence,
+                   angular_weight ** 2 * (3 - 2 * angular_weight), edge_degrees=8)
+    del cap, cap_evidence
+    bridge_applied = _feather_upper_wall_ring(
+        prepared, cameras, rotations, capture_views, result, combined, progress,
+    )
+    return result, combined, {
+        **quality, 'applied': True, 'method': 'verified_ceiling_plane',
+        'polar_limit_degrees': 66, 'overlap_blend_limit_degrees': 42,
+        'upper_wall_ring_applied': bridge_applied,
+    }
