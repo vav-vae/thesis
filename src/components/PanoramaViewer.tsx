@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { panoramaImageHref } from "@/lib/panorama-image-link";
 
 type PanoramaStatus = "loading" | "slow" | "ready" | "error";
 type PanoramaViewerProps = {
@@ -8,12 +9,14 @@ type PanoramaViewerProps = {
   caption?: string;
   fullScreen?: boolean;
   flush?: boolean;
+  inspectImage?: boolean;
 };
 
-export default function PanoramaViewer({ panorama, caption, fullScreen = false, flush = false }: PanoramaViewerProps) {
+export default function PanoramaViewer({ panorama, caption, fullScreen = false, flush = false, inspectImage = false }: PanoramaViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<{ panorama: string; attempt: number; status: PanoramaStatus } | null>(null);
+  const imageHref = panoramaImageHref(panorama);
   const status = load?.panorama === panorama && load.attempt === attempt ? load.status : "loading";
 
   useEffect(() => {
@@ -77,19 +80,27 @@ export default function PanoramaViewer({ panorama, caption, fullScreen = false, 
               <div role="status">
                 {(status === "loading" || status === "slow") && <span aria-hidden="true" className="mx-auto mb-3 block h-7 w-7 rounded-full border-2 border-white/35 border-t-white motion-safe:animate-spin" />}
                 <p className="text-sm font-semibold">
-                  {status === "error" ? "Couldn’t load this panorama." : status === "slow" ? "This panorama is taking longer than expected." : "Loading panorama…"}
+                  {status === "error" ? "Couldn’t open the interactive view." : status === "slow" ? "This panorama is taking longer than expected." : "Loading panorama…"}
                 </p>
               </div>
               {(status === "slow" || status === "error") && (
-                <button type="button" onClick={() => setAttempt((current) => current + 1)} className="mt-3 min-h-11 rounded-lg border border-white/60 px-4 text-sm font-semibold hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-teal-300">
-                  Try again
-                </button>
+                <div className="mt-3 flex flex-wrap justify-center gap-2">
+                  <button type="button" onClick={() => setAttempt((current) => current + 1)} className="min-h-11 rounded-lg border border-white/60 px-4 text-sm font-semibold hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-teal-300">
+                    Try again
+                  </button>
+                  {imageHref && <a href={imageHref} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center rounded-lg bg-white px-4 text-sm font-semibold text-slate-900 focus-visible:outline-2 focus-visible:outline-teal-300">Open image instead</a>}
+                </div>
               )}
             </div>
           </div>
         )}
       </div>
-      {caption && !fullScreen && <figcaption className="mt-2 text-center text-xs text-slate-500">{caption} · Drag to look around</figcaption>}
+      {!fullScreen && (caption || (inspectImage && imageHref)) && (
+        <figcaption className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-xs text-slate-500">
+          {caption && <span>{caption}{status === "ready" ? " · Drag to look around" : ""}</span>}
+          {inspectImage && imageHref && <a href={imageHref} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 items-center font-semibold text-blue-700 underline">Inspect full stitched image</a>}
+        </figcaption>
+      )}
     </figure>
   );
 }
