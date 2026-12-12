@@ -1,5 +1,7 @@
 "use client";
 
+import PriceBasisField from "@/components/PriceBasisField";
+import type { PriceBasis } from "@/lib/property-price-basis";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -49,6 +51,7 @@ export default function CreatePropertyPage() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [price, setPrice] = useState("");
+  const [priceBasis, setPriceBasis] = useState<PriceBasis | "">("");
   const [location, setLocation] = useState("");
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
@@ -213,6 +216,7 @@ export default function CreatePropertyPage() {
           title,
           description,
           price,
+          priceBasis: priceBasis || null,
           currency: "PHP",
           location,
           latitude,
@@ -372,6 +376,7 @@ export default function CreatePropertyPage() {
                 <p className="text-xs text-slate-500 mt-2">
                   Enter the listing price in Philippine pesos (PHP)
                 </p>
+                <div className="mt-4"><PriceBasisField value={priceBasis} onChange={setPriceBasis} /></div>
               </div>
 
               <section className="border-t border-slate-200 pt-4 sm:pt-7">

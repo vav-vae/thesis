@@ -17,6 +17,7 @@ import {
   db,
 } from "@/lib/firebase";
 import AppLogo from "@/components/AppLogo";
+import { consumeSessionNotice } from "@/lib/session-notice";
 import AuthBackdrop from "@/components/AuthBackdrop";
 import { ThemeToggle } from "@/components/ThemeController";
 import { Eye, EyeOff } from "lucide-react";
@@ -30,22 +31,34 @@ export default function LoginPage() {
   const [resettingPassword, setResettingPassword] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [sessionMessage, setSessionMessage] = useState("");
 
   useEffect(() => {
-    const reason = new URLSearchParams(window.location.search).get("reason");
-    if (reason === "deactivated" || reason === "session-expired") {
-      const message = reason === "session-expired"
-        ? "Your session expired after eight hours. Please sign in again."
-        : "This account has been deactivated. Contact an administrator if you believe this is a mistake.";
-      const timer = window.setTimeout(() => setError(message), 0);
-      return () => window.clearTimeout(timer);
-    }
+    // Defer consumption until the Effect survives the development remount.
+    const timer = window.setTimeout(() => {
+      const reason = new URLSearchParams(window.location.search).get("reason");
+      if (reason === "deactivated") {
+        setError("This account has been deactivated. Contact an administrator if you believe this is a mistake.");
+        return;
+      }
+      try {
+        const sessionNotice = consumeSessionNotice(window.sessionStorage);
+        if (sessionNotice === "session-expired") {
+          setSessionMessage("Your session expired after eight hours. Please sign in again.");
+        } else if (sessionNotice === "session-unverified") {
+          setSessionMessage("We couldn’t verify your previous session. Please sign in again.");
+        }
+      } catch {
+        // Sign-in is still available when browser storage is restricted.
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
-
 
   const login = async () => {
     setError("");
     setNotice("");
+    setSessionMessage("");
 
     if (!email.trim()) {
       setError("Enter your email address.");
@@ -108,6 +121,7 @@ export default function LoginPage() {
   const resetPassword = async () => {
     setError("");
     setNotice("");
+    setSessionMessage("");
     if (!email.trim()) {
       setError("Enter your email address first, then select “Forgot password?”.");
       return;
@@ -132,6 +146,7 @@ export default function LoginPage() {
           <h1 className="auth-title">Sign in to LiBot</h1>
           <p className="mb-5 mt-2 text-slate-600 sm:mb-8 sm:mt-3">Access your account to continue.</p>
 
+          {sessionMessage && <p role="status" className="mb-6 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm leading-relaxed text-slate-700">{sessionMessage}</p>}
           {error && <p id="login-error" role="alert" className="mb-6 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm leading-relaxed text-red-700">{error}</p>}
           {notice && <p role="status" className="mb-6 rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm leading-relaxed text-emerald-700">{notice}</p>}
 

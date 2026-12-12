@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { onIdTokenChanged, signOut, User } from "firebase/auth";
 import { doc, onSnapshot } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
+import { rememberSessionNotice, type SessionNotice } from "@/lib/session-notice";
 
 // Firebase refreshes ID tokens automatically, so a token's `exp` cannot be
 // used as a session deadline. `authTime` remains tied to the original sign-in.
@@ -13,7 +14,8 @@ export default function AccountStatusGuard() {
   useEffect(() => {
     let stopUserDocument = () => {};
     let expiryTimer: number | undefined;
-    let endingExpiredSession = false;
+    let endingSession = false;
+    let tokenCheck = 0;
     let disposed = false;
 
     const clearExpiryTimer = () => {
@@ -23,50 +25,65 @@ export default function AccountStatusGuard() {
       }
     };
 
-    const endExpiredSession = async () => {
-      if (disposed || endingExpiredSession) return;
-      endingExpiredSession = true;
+    const isCurrentCheck = (user: User, check: number) =>
+      !disposed && check === tokenCheck && auth.currentUser === user;
+
+    const endSession = async (user: User, check: number, reason: SessionNotice) => {
+      if (!isCurrentCheck(user, check) || endingSession) return;
+      endingSession = true;
       clearExpiryTimer();
       stopUserDocument();
       stopUserDocument = () => {};
       try {
         await signOut(auth);
+      } catch (error) {
+        console.error("Unable to end the session:", error);
       } finally {
-        window.location.replace("/login?reason=session-expired");
+        endingSession = false;
       }
+      if (disposed || (auth.currentUser && auth.currentUser !== user)) return;
+      try {
+        rememberSessionNotice(window.sessionStorage, reason);
+      } catch {
+        // Restricted browser storage must not prevent sign-in.
+      }
+      window.location.replace("/login");
     };
 
-    const scheduleSessionExpiry = async (user: User) => {
+    const scheduleSessionExpiry = async (user: User, check: number) => {
       try {
         const tokenResult = await user.getIdTokenResult();
         const authenticatedAt = Date.parse(tokenResult.authTime);
         const remaining = authenticatedAt + SESSION_MAX_AGE_MS - Date.now();
 
-        if (disposed) return;
+        if (!isCurrentCheck(user, check)) return;
         if (!Number.isFinite(authenticatedAt) || remaining <= 0) {
-          await endExpiredSession();
+          const reason = Number.isFinite(authenticatedAt) ? "session-expired" : "session-unverified";
+          void endSession(user, check, reason);
           return;
         }
 
         expiryTimer = window.setTimeout(() => {
-          void endExpiredSession();
+          void endSession(user, check, "session-expired");
         }, remaining);
       } catch (error) {
+        if (!isCurrentCheck(user, check)) return;
         console.error("Unable to verify the session lifetime:", error);
-        await endExpiredSession();
+        void endSession(user, check, "session-unverified");
       }
     };
 
     const stopAuthentication = onIdTokenChanged(auth, (user) => {
+      const check = ++tokenCheck;
       clearExpiryTimer();
       stopUserDocument();
       stopUserDocument = () => {};
       if (!user) return;
 
-      void scheduleSessionExpiry(user);
+      void scheduleSessionExpiry(user, check);
 
       stopUserDocument = onSnapshot(doc(db, "users", user.uid), async (snapshot) => {
-        if (snapshot.data()?.accountStatus !== "inactive") return;
+        if (!isCurrentCheck(user, check) || endingSession || snapshot.data()?.accountStatus !== "inactive") return;
         try {
           await signOut(auth);
         } finally {
