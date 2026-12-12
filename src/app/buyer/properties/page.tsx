@@ -39,6 +39,9 @@ import { matchesLocation, matchesPropertySearch } from "@/lib/property-search";
 import { isPublishedTour } from "@/lib/published-tour";
 import { loadTourSummaries } from "@/lib/tour-summaries";
 import { isBrowsableProperty } from "@/lib/property-visibility";
+import { propertyDetailsHref } from "@/lib/buyer-property-links";
+import { formatPropertyPrice, parsePropertyPrice } from "@/lib/property-price";
+import { priceBasisLabel } from "@/lib/property-price-basis";
 
 interface Property {
   id: string;
@@ -80,7 +83,7 @@ function BuyerPropertiesContent() {
   const [loadVersion, setLoadVersion] = useState(0);
   const [buyerAccount, setBuyerAccount] = useState(false);
   const { favorites, toggleFavorite, isUpdating, error: favoriteError } = useBuyerFavorites();
-  const [sortBy, setSortBy] = useState<"newest" | "price-low" | "price-high">("newest");
+  const [sortBy, setSortBy] = useState<"tours-first" | "newest" | "price-low" | "price-high">("tours-first");
   const [showFilters, setShowFilters] = useState(false);
   const [resultsPage, setResultsPage] = useState({ key: "", number: 1 });
   const resultsHeading = useRef<HTMLHeadingElement>(null);
@@ -182,7 +185,7 @@ function BuyerPropertiesContent() {
     return () => { disposed = true; unsubscribe(); };
   }, [loadVersion]);
 
-  const propertyPrice = (property: Property) => Number(String(property.price ?? "").replace(/[^0-9.]/g, "")) || 0;
+  const propertyPrice = (property: Property) => parsePropertyPrice(property.price);
   const filters = [
     { key: "location", label: locationFilter },
     { key: "type", label: typeFilter },
@@ -197,16 +200,20 @@ function BuyerPropertiesContent() {
       return matchesPropertySearch(property, searchTerm)
         && matchesLocation(property.location, locationFilter)
         && (!typeFilter || property.propertyType?.toLowerCase() === typeFilter.toLowerCase())
-        && (!minPrice || priceValue >= Number(minPrice))
-        && (!maxPrice || priceValue <= Number(maxPrice))
+        && (!minPrice || (priceValue !== null && priceValue >= Number(minPrice)))
+        && (!maxPrice || (priceValue !== null && priceValue <= Number(maxPrice)))
         && (!minBeds || Number(property.beds ?? 0) >= Number(minBeds))
         && (!virtualToursOnly || tourPropertyIds.has(property.id));
     })
     .sort((a, b) => {
-      if (sortBy === "newest") return (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0);
+      if (sortBy === "tours-first") {
+        const byTour = Number(tourPropertyIds.has(b.id)) - Number(tourPropertyIds.has(a.id));
+        if (byTour) return byTour;
+      }
+      if (sortBy === "tours-first" || sortBy === "newest") return (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0);
       const firstPrice = propertyPrice(a);
       const secondPrice = propertyPrice(b);
-      if (!firstPrice || !secondPrice) return Number(!firstPrice) - Number(!secondPrice);
+      if (firstPrice === null || secondPrice === null) return Number(firstPrice === null) - Number(secondPrice === null);
       return sortBy === "price-low" ? firstPrice - secondPrice : secondPrice - firstPrice;
     });
   const comparedProperties = compareIds.map((id) => properties.find((property) => property.id === id)).filter((property): property is Property => Boolean(property));
@@ -296,7 +303,7 @@ function BuyerPropertiesContent() {
               <span className="sr-only">Search results. </span>
               <span role="status">{loading ? "Loading properties..." : !loadError && (!virtualToursOnly || !tourError) ? filteredProperties.length + (filteredProperties.length === 1 ? " property" : " properties") : ""}</span>
             </h2>
-            <label className="flex items-center gap-2 text-sm font-semibold"><ArrowUpDown size={17} aria-hidden="true" /><span className="sr-only">Sort properties</span><select value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)} className="ui-select min-h-11 rounded-xl border border-slate-200 bg-white pl-3"><option value="newest">Newest first</option><option value="price-low">Price, low to high</option><option value="price-high">Price, high to low</option></select></label>
+            <label className="flex items-center gap-2 text-sm font-semibold"><ArrowUpDown size={17} aria-hidden="true" /><span className="sr-only">Sort properties</span><select value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)} className="ui-select min-h-11 rounded-xl border border-slate-200 bg-white pl-3"><option value="tours-first">Virtual tours first</option><option value="newest">Newest first</option><option value="price-low">Price, low to high</option><option value="price-high">Price, high to low</option></select></label>
           </div>
           {tourError && !virtualToursOnly && !loadError && <p role="status" className="mb-4 text-sm text-slate-600">Virtual tour availability could not be loaded. <button type="button" onClick={retry} className="font-semibold text-blue-700 underline">Retry</button></p>}
 
@@ -418,12 +425,12 @@ function BuyerPropertiesContent() {
                         {/* Price & CTA */}
                         <div className="mt-auto flex flex-wrap items-end justify-between gap-x-2 gap-y-0.5 sm:gap-y-2">
                           <div>
-                            <p className="sr-only mb-1 text-xs text-slate-600 sm:not-sr-only">Starting Price</p>
+                            <p className="mb-0.5 text-xs text-slate-600">{priceBasisLabel(property.priceBasis)}</p>
                             <p className="text-sm font-semibold text-slate-900 [overflow-wrap:anywhere] sm:text-xl">
-                              {property.price ? "\u20b1" + property.price : "Contact for price"}
+                              {formatPropertyPrice(property.price)}
                             </p>
                           </div>
-                          <Link href={"/buyer/properties/" + property.id} aria-label={"View " + (property.title || "property details")} className="text-right text-xs font-semibold text-blue-700 after:absolute after:inset-0 hover:underline sm:text-sm">
+                          <Link href={propertyDetailsHref(property.id, searchParams)} aria-label={"View " + (property.title || "property details")} className="text-right text-xs font-semibold text-blue-700 after:absolute after:inset-0 hover:underline sm:text-sm">
                             View details
                           </Link>
                         </div>
@@ -483,7 +490,8 @@ function BuyerPropertiesContent() {
                 <div className="bg-slate-900 p-5 text-white">
                   <p className="text-sm text-white/75">{property.propertyType || "Property"}</p>
                   <h3 className="mt-2 text-lg font-semibold">{property.title || "Unnamed property"}</h3>
-                  <p className="mt-2 text-2xl font-semibold">{property.price ? "\u20b1" + property.price : "Contact for price"}</p>
+                  <p className="mt-2 text-xs text-white/75">{priceBasisLabel(property.priceBasis)}</p>
+                  <p className="text-2xl font-semibold">{formatPropertyPrice(property.price)}</p>
                 </div>
                 <dl className="divide-y divide-slate-100 p-5 text-sm">
                   <CompareRow label="Availability" value={property.availabilityStatus ?? "Available"} />
@@ -494,7 +502,7 @@ function BuyerPropertiesContent() {
                   <CompareRow label="Virtual tour" value={tourError ? "Unknown" : tourPropertyIds.has(property.id) ? "Available" : "Not available"} />
                   <CompareRow label="Amenities" value={property.amenities?.length ? property.amenities.length + " listed" : "None listed"} />
                 </dl>
-                <Link href={"/buyer/properties/" + property.id} className="ui-button ui-button-primary mx-5 mb-5 mt-auto">View property</Link>
+                <Link href={propertyDetailsHref(property.id, searchParams)} className="ui-button ui-button-primary mx-5 mb-5 mt-auto">View property</Link>
               </article>
             ))}
           </div>

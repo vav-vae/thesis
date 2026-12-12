@@ -1,7 +1,15 @@
 declare module "marzipano" {
+  export interface TextureStore {
+    addEventListener(event: "textureLoad" | "textureError", listener: () => void): void;
+    removeEventListener(event: "textureLoad" | "textureError", listener: () => void): void;
+  }
+
   export class Viewer {
     constructor(element: HTMLElement, options?: Record<string, unknown>);
-    createScene(options: Record<string, unknown>): { switchTo(options?: Record<string, unknown>): void };
+    createScene(options: Record<string, unknown>): {
+      layer(): { textureStore(): TextureStore };
+      switchTo(options?: { transitionDuration?: number }): void;
+    };
     updateSize(): void;
     destroy(): void;
   }

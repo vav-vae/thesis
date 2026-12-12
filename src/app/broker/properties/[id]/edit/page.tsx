@@ -12,17 +12,19 @@ import { AlertCircle, ArrowLeft, Camera, CheckCircle2, ImagePlus, LoaderCircle, 
 import { auth, db } from "@/lib/firebase";
 import { AmenitySelector, NumberStepper, PropertyTypeSelector } from "@/components/AmenitySelector";
 import SafeImage from "@/components/SafeImage";
+import PriceBasisField from "@/components/PriceBasisField";
+import { parsePriceBasis, type PriceBasis } from "@/lib/property-price-basis";
 import { uploadImageToCloudinary } from "@/lib/cloudinary";
 import { MapCoordinates, reverseGeocode } from "@/lib/reverseGeocode";
 
 const PropertyLocationMap = dynamic(() => import("@/components/PropertyLocationMap"), { ssr: false });
 
-type FormState = { title: string; description: string; price: string; location: string; latitude: number | null; longitude: number | null; propertyType: string; beds: number; baths: number; amenities: string[] };
+type FormState = { title: string; description: string; price: string; priceBasis: PriceBasis | ""; location: string; latitude: number | null; longitude: number | null; propertyType: string; beds: number; baths: number; amenities: string[] };
 type GalleryDocument = { id: string; roomType: string; imageUrls: string[] };
 type PreviewPhoto = { file: File; url: string };
 type NewPhoto = PreviewPhoto & { roomType: string };
 
-const emptyForm: FormState = { title: "", description: "", price: "", location: "", latitude: null, longitude: null, propertyType: "", beds: 1, baths: 1, amenities: [] };
+const emptyForm: FormState = { title: "", description: "", price: "", priceBasis: "", location: "", latitude: null, longitude: null, propertyType: "", beds: 1, baths: 1, amenities: [] };
 const MAX_GALLERY_IMAGES = 12;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -76,6 +78,7 @@ export default function EditPropertyPage({ params }: { params: Promise<{ id: str
         title: data.title ?? "",
         description: data.description ?? "",
         price: String(data.price ?? ""),
+        priceBasis: parsePriceBasis(data.priceBasis),
         location: data.location ?? "",
         latitude: typeof data.latitude === "number" ? data.latitude : null,
         longitude: typeof data.longitude === "number" ? data.longitude : null,
@@ -232,6 +235,7 @@ export default function EditPropertyPage({ params }: { params: Promise<{ id: str
         title: form.title.trim(),
         description: form.description.trim(),
         price: form.price,
+        priceBasis: form.priceBasis || null,
         currency: "PHP",
         location: form.location.trim(),
         latitude: form.latitude,
@@ -269,6 +273,7 @@ export default function EditPropertyPage({ params }: { params: Promise<{ id: str
             <div className="grid gap-5 sm:grid-cols-2">
               <Field label="Property title" value={form.title} onChange={(value) => change("title", value)} />
               <Field label="Price (PHP)" type="number" value={form.price} onChange={(value) => change("price", value)} icon />
+              <PriceBasisField value={form.priceBasis} onChange={(value) => change("priceBasis", value)} />
               <div className="sm:col-span-2"><Field label="Address or area" value={form.location} onChange={(value) => change("location", value)} /></div>
               <label className="text-sm font-semibold text-slate-700 sm:col-span-2">Description<textarea required rows={5} value={form.description} onChange={(event) => change("description", event.target.value)} className="mt-2 w-full resize-none rounded-xl border border-slate-200 bg-white px-4 py-3 font-normal text-slate-900 outline-none focus:border-slate-400" /></label>
             </div>
