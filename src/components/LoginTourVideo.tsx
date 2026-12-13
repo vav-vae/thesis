@@ -19,7 +19,7 @@ export default function LoginTourVideo() {
   return (
     <video
       className="auth-tour-video"
-      src="/login-background.mp4"
+      src="/new-backround.mp4"
       autoPlay
       muted
       loop
