@@ -4,10 +4,14 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { onAuthStateChanged } from "firebase/auth";
 import { arrayUnion, collection, doc, getDoc, onSnapshot, query, Timestamp, updateDoc, where } from "firebase/firestore";
-import { Archive, ArrowLeft, Building2, CalendarDays, Check, ChevronLeft, ClipboardCheck, Handshake, Home, Mail, MapPin, Phone, Search, Send, UserRound, X } from "lucide-react";
+import { Archive, ArrowDown, CalendarDays, Check, ChevronLeft, ClipboardCheck, MessageCircle, Home, Mail, MapPin, Phone, Search, Send, UserRound, X } from "lucide-react";
 import { auth, db } from "@/lib/firebase";
 import { isRemoteImageUrl } from "@/lib/cloudinary";
 import ReportButton from "@/components/ReportButton";
+import styles from "./NegotiationWorkspace.module.css";
+
+type Draft = { message: string; offer: string; showOffer: boolean };
+const emptyDraft: Draft = { message: "", offer: "", showOffer: false };
 
 type Role = "buyer" | "broker";
 type Status = "active" | "accepted" | "rejected";
@@ -42,14 +46,20 @@ export default function NegotiationWorkspace({ role }: { role: Role }) {
   const [items, setItems] = useState<Negotiation[]>([]);
   const [profilePictures, setProfilePictures] = useState<Record<string, string>>({});
   const [selectedId, setSelectedId] = useState("");
-  const [message, setMessage] = useState("");
-  const [offer, setOffer] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const draft = drafts[selectedId] ?? emptyDraft;
+  const {message, offer} = draft;
+  const updateDraft = (changes: Partial<Draft>) => {
+    setDrafts(current => ({ ...current, [selectedId]: { ...(current[selectedId] ?? emptyDraft), ...changes } }));
+  };
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const historyRef = useRef<HTMLDivElement>(null);
+  const followRef = useRef(true);
+  const [showLatest, setShowLatest] = useState(false);
 
   useEffect(() => onAuthStateChanged(auth, (user) => {
     setUserId(user?.uid ?? "");
@@ -111,9 +121,29 @@ export default function NegotiationWorkspace({ role }: { role: Role }) {
   const latestOfferMessage = selected?.messages?.filter((item) => item.offerAmount).at(-1);
   const latestOffer = latestOfferMessage?.offerAmount;
 
+  const scrollToLatest = () => {
+    const box = historyRef.current;
+    if (box) box.scrollTop = box.scrollHeight;
+    followRef.current = true;
+    setShowLatest(false);
+  };
+
   useEffect(() => {
-    const frame = window.requestAnimationFrame(() => messagesEndRef.current?.scrollIntoView({ block: "end" }));
+    const frame = window.requestAnimationFrame(scrollToLatest);
     return () => window.cancelAnimationFrame(frame);
+  }, [selectedId, mobileChatOpen]);
+
+  useEffect(() => {
+    const box = historyRef.current;
+    if (!box) return;
+    const observer = new ResizeObserver(() => {
+      if (followRef.current) box.scrollTop = box.scrollHeight;
+    });
+    observer.observe(box);
+    const frame = window.requestAnimationFrame(() => {
+      if (followRef.current) box.scrollTop = box.scrollHeight;
+    });
+    return () => { observer.disconnect(); window.cancelAnimationFrame(frame); };
   }, [selectedId, selected?.messages?.length]);
 
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
@@ -124,6 +154,7 @@ export default function NegotiationWorkspace({ role }: { role: Role }) {
       setError("Enter a valid offer amount.");
       return;
     }
+    scrollToLatest();
     setWorking(true);
     setError("");
     try {
@@ -138,8 +169,7 @@ export default function NegotiationWorkspace({ role }: { role: Role }) {
         }),
         updatedAt: Timestamp.now(),
       });
-      setMessage("");
-      setOffer("");
+      updateDraft(emptyDraft);
     } catch (sendError) {
       console.error("Unable to send negotiation message:", sendError);
       setError("Your message could not be sent.");
@@ -187,56 +217,182 @@ export default function NegotiationWorkspace({ role }: { role: Role }) {
     }
   };
 
-  return <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-6 lg:p-8">
-    <div className="mx-auto max-w-[90rem]">
-      <Link href={role === "buyer" ? "/buyer" : "/broker"} className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 transition hover:text-slate-900"><ArrowLeft size={16} />Dashboard</Link>
-      <div className="workspace-intro mt-6"><h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Negotiations</h1><p className="mt-2 text-slate-600">Track property offers and conversations.</p></div>
-      {error && <div role="alert" className="mt-4 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"><span>{error}</span><button aria-label="Dismiss error" onClick={() => setError("")}><X size={17} /></button></div>}
+  const contact = (item: Negotiation) => role === "buyer"
+    ? { id: item.brokerId, name: item.brokerName || "Property broker" }
+    : { id: item.buyerId, name: item.buyerName || "Buyer" };
+  const person = selected && contact(selected);
+  const active = (selected?.status ?? "active") === "active";
+  const offerLabel = role === "buyer" ? "Make an offer" : "Counteroffer";
 
-      {loading ? <div className="mt-6 grid h-[38rem] animate-pulse overflow-hidden rounded-2xl border border-slate-200 bg-white lg:grid-cols-[21rem_1fr]"><div className="border-r border-slate-100 bg-slate-50" /></div> : items.length === 0 ? <div className="mt-6 rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><Handshake size={23} /></div><h2 className="mt-4 text-lg font-semibold">No negotiations yet</h2><p className="mx-auto mt-1 max-w-md text-sm text-slate-500">{role === "buyer" ? "Start an offer from a property you’re interested in." : "Buyer offers will appear here."}</p>{role === "buyer" && <Link href="/buyer/properties" className="mt-5 inline-flex rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-700">Browse properties</Link>}</div>
-        : <div className="mt-6 grid h-[calc(100dvh-11rem)] min-h-[28rem] max-h-[52rem] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:h-[calc(100dvh-12rem)] sm:min-h-[34rem] lg:grid-cols-[21rem_minmax(0,1fr)]">
-          <aside className={`${mobileChatOpen ? "hidden" : "flex"} min-h-0 flex-col border-slate-200 lg:flex lg:border-r`}>
-            <div className="border-b border-slate-100 p-4"><h2 className="text-sm font-semibold">Messages</h2><label className="relative mt-3 block"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input type="search" aria-label="Search negotiations" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search negotiations" className="h-10 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-sm outline-none transition focus:border-blue-300 focus:bg-white" /></label></div>
-            <div className="min-h-0 flex-1 overflow-y-auto">{filteredItems.map((item) => { const last = item.messages?.at(-1); const participantId = role === "buyer" ? item.brokerId : item.buyerId; const participantRole = role === "buyer" ? "broker" : "buyer"; const participant = role === "buyer" ? item.brokerName || "Property broker" : item.buyerName || "Buyer"; return <button key={item.id} onClick={() => { setSelectedId(item.id); setMobileChatOpen(true); }} className={`relative w-full border-b border-slate-100 px-4 py-3.5 text-left transition hover:bg-slate-50 ${selectedId === item.id ? "bg-blue-50/60 before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-r-full before:bg-blue-600" : ""}`}><div className="flex gap-3"><ParticipantAvatar name={participant} participantRole={participantRole} photo={profilePictures[participantId]} className="h-9 w-9" /><div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><p className="truncate text-sm font-semibold">{item.propertyTitle || "Property"}</p><Status status={item.status ?? "active"} /></div><p className="mt-0.5 truncate text-xs text-slate-500">{participant}</p><p className={`mt-1.5 truncate text-xs ${last?.offerAmount ? "font-medium text-blue-700" : "text-slate-400"}`}>{last?.offerAmount ? `Offer · ${money(last.offerAmount)}` : last?.text || "No messages yet"}</p></div></div></button>; })}{filteredItems.length === 0 && <div className="p-6 text-center text-sm text-slate-400">No matches found.</div>}</div>
-          </aside>
+  return (
+    <main className={styles.workspace} aria-label="Negotiations">
+      {error && (
+        <div role="alert" className="flex items-center justify-between gap-3 bg-red-50 px-4 py-2 text-sm text-red-700">
+          {error}
+          <button aria-label="Dismiss error" onClick={() => setError("")}><X size={18} /></button>
+        </div>
+      )}
+      <div className={styles.layout} data-open={mobileChatOpen && !!selected}>
+        <aside className={styles.inbox} aria-label="Conversations">
+          <div className="px-4 pb-3 pt-5">
+            <h1 className="text-2xl font-bold tracking-tight">Chats</h1>
+            <label className={styles.search}>
+              <Search size={17} aria-hidden />
+              <input type="search" aria-label="Search negotiations" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search chats" />
+            </label>
+          </div>
+          <div className={styles.threads}>
+            {loading ? <p className={styles.muted} role="status">Loading chats…</p> : filteredItems.map(item => {
+              const last = item.messages?.at(-1);
+              const participant = contact(item);
+              const time = item.updatedAt?.toDate?.() ?? last?.createdAt?.toDate?.();
+              const preview = last?.offerAmount ? money(last.offerAmount) : last?.text;
+              return (
+                <button key={item.id} className={styles.thread} aria-current={selectedId === item.id}
+                  onClick={() => { setSelectedId(item.id); setMobileChatOpen(true); setError(""); }}>
+                  <ParticipantAvatar name={participant.name} photo={profilePictures[participant.id]} className="size-12" />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-baseline gap-2">
+                      <strong className="flex-1 truncate text-[15px]">{participant.name}</strong>
+                      {time && <time className={styles.stamp}>{shortDate(time)}</time>}
+                    </span>
+                    <span className="block truncate text-xs">{item.propertyTitle || "Property"}</span>
+                    <span className={styles.preview}>
+                      {item.status === "accepted" ? "Agreed · " + money(item.agreedPrice)
+                        : item.status === "rejected" ? "Offer declined"
+                        : (last?.senderId === userId ? "You: " : "") + (preview || "No messages yet")}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+            {!loading && !filteredItems.length && (
+              <div className={styles.muted}>
+                <p>{items.length ? "No matching chats" : "No conversations yet"}</p>
+                {!items.length && role === "buyer" && <Link className="mt-3 inline-block font-semibold underline" href="/buyer/properties">Browse properties</Link>}
+              </div>
+            )}
+          </div>
+        </aside>
 
-          {selected && <section className={`${mobileChatOpen ? "flex" : "hidden"} min-h-0 flex-col lg:flex`}>
-            <header className="border-b border-slate-200 bg-white px-4 py-3.5 sm:px-5"><div className="flex items-center gap-3"><button aria-label="Back to messages" onClick={() => setMobileChatOpen(false)} className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 lg:hidden"><ChevronLeft size={20} /></button><ParticipantAvatar name={role === "buyer" ? selected.brokerName || "Property broker" : selected.buyerName || "Buyer"} participantRole={role === "buyer" ? "broker" : "buyer"} photo={profilePictures[role === "buyer" ? selected.brokerId : selected.buyerId]} className="h-9 w-9" /><div className="min-w-0 flex-1"><div className="flex items-center gap-2"><h2 className="truncate text-sm font-semibold">{selected.propertyTitle || "Property negotiation"}</h2><Status status={selected.status ?? "active"} /></div><p className="mt-0.5 truncate text-xs text-slate-500">{role === "buyer" ? selected.brokerName || "Property broker" : selected.buyerName || "Buyer"}</p></div><Link href={role === "buyer" ? `/buyer/properties/${selected.propertyId}` : "/broker/properties"} aria-label="View property" title="View property" className="hidden rounded-lg border border-slate-200 p-2 text-slate-500 transition hover:bg-slate-50 sm:inline-flex"><Home size={16} /></Link><ReportButton reporterRole={role} targetType="user" targetId={role === "buyer" ? selected.brokerId : selected.buyerId} reportedUserId={role === "buyer" ? selected.brokerId : selected.buyerId} targetLabel={role === "buyer" ? selected.brokerName || "this broker" : selected.buyerName || "this buyer"} propertyId={selected.propertyId} negotiationId={selected.id} className="rounded-lg px-2 py-2 hover:bg-red-50" /></div>
-              <div className="mt-3 flex flex-wrap gap-2">{selected.listingPrice !== undefined && selected.listingPrice !== "" && <div className="rounded-lg bg-slate-50 px-3 py-2"><p className="text-[10px] font-medium text-slate-500">Listing price</p><p className="mt-0.5 text-sm font-semibold">{money(selected.listingPrice)}</p></div>}<div className="rounded-lg bg-blue-50 px-3 py-2"><p className="text-[10px] font-medium text-blue-600">Latest offer</p><p className="mt-0.5 text-sm font-semibold text-blue-800">{latestOffer ? money(latestOffer) : "No offer yet"}</p></div></div>
+        {selected && person ? (
+          <section className={styles.chat} aria-label={person.name}>
+            <header className={styles.header}>
+              <button className={styles.back} aria-label="Back to messages" onClick={() => setMobileChatOpen(false)}><ChevronLeft size={24} /></button>
+              <ParticipantAvatar name={person.name} photo={profilePictures[person.id]} className="size-10" />
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate font-semibold">{person.name}</h2>
+                <Link className={styles.property} href={role === "buyer" ? `/buyer/properties/${selected.propertyId}` : "/broker/properties"}>
+                  <Home size={13} aria-hidden />
+                  <span className="truncate">{selected.propertyTitle || "View property"}</span>
+                  {selected.listingPrice != null && selected.listingPrice !== "" && (
+                    <span className="shrink-0">· <span className="sr-only">Listing price </span>{money(selected.listingPrice)}</span>
+                  )}
+                </Link>
+              </div>
+              <ReportButton key={selected.id} reporterRole={role} targetType="user" targetId={person.id} reportedUserId={person.id}
+                targetLabel={person.name} propertyId={selected.propertyId} negotiationId={selected.id} iconOnly className={styles.report} />
             </header>
 
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-slate-50/70 p-4 sm:p-5">{selected.messages?.map((item, index) => { const mine = item.senderId === userId; const previous = selected.messages?.[index - 1]; const showSender = !previous || previous.senderId !== item.senderId; const senderName = item.senderRole === "broker" ? selected.brokerName || "Broker" : selected.buyerName || "Buyer"; const senderPhoto = profilePictures[item.senderId]; return <div key={item.id} className={`flex gap-2 ${mine ? "justify-end" : "justify-start"}`}>{!mine && <ParticipantAvatar name={senderName} participantRole={item.senderRole} photo={senderPhoto} className={`h-7 w-7 ${showSender ? "visible" : "invisible"}`} /> }<div className={`max-w-[88%] sm:max-w-[70%] ${mine ? "items-end" : "items-start"}`}>{showSender && <p className={`mb-1 px-1 text-[11px] font-medium text-slate-400 ${mine ? "text-right" : "text-left"}`}>{mine ? "You" : senderName}</p>}<div className={`overflow-hidden rounded-2xl ${mine ? "rounded-br-md bg-slate-900 text-white" : "rounded-bl-md border border-slate-200 bg-white text-slate-700"}`}>{item.offerAmount && <div className={`border-b px-4 py-2.5 ${mine ? "border-white/10 bg-white/5" : "border-blue-100 bg-blue-50"}`}><p className={`text-[10px] font-medium ${mine ? "text-blue-200" : "text-blue-600"}`}>Price offer</p><p className={`mt-0.5 text-lg font-semibold ${mine ? "text-white" : "text-blue-800"}`}>{money(item.offerAmount)}</p></div>}<div className="px-4 py-3"><p className="whitespace-pre-wrap break-words text-sm leading-6 [overflow-wrap:anywhere]">{item.text}</p><p className={`mt-1 text-right text-[10px] ${mine ? "text-white/50" : "text-slate-400"}`}>{item.createdAt?.toDate?.().toLocaleString("en-PH", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) || "Sending"}</p></div></div></div></div>; })}<div ref={messagesEndRef} /></div>
+            <div className={styles.history} role="log" aria-label="Messages" ref={historyRef}
+              onScroll={event => {
+                const box = event.currentTarget;
+                followRef.current = box.scrollHeight - box.scrollTop - box.clientHeight < 70;
+                setShowLatest(!followRef.current);
+              }}>
+              {!selected.messages?.length && <p className={styles.muted}>No messages yet</p>}
+              {selected.messages?.map((item, index, messages) => {
+                const mine = item.senderId === userId;
+                const date = item.createdAt?.toDate?.();
+                const previous = messages[index - 1];
+                const previousDate = previous?.createdAt?.toDate?.();
+                const divider = date && (!previousDate || date.toDateString() !== previousDate.toDateString() || date.getTime() - previousDate.getTime() > 900000);
+                const grouped = !divider && previous?.senderId === item.senderId;
+                const isOffer = !!item.offerAmount;
+                const actionable = active && isOffer && item === latestOfferMessage && (role === "broker" || item.senderRole === "broker");
+                return (
+                  <div key={item.id}>
+                    {divider && <div className={styles.divider}><time>{dateLabel(date)} · {clockTime(date)}</time></div>}
+                    <div className={styles.line} data-mine={mine} data-grouped={grouped}>
+                      {!mine && <ParticipantAvatar name={person.name} photo={profilePictures[person.id]} className={`size-7 text-xs ${grouped ? "invisible" : ""}`} />}
+                      <div className={styles.bubble} data-offer={isOffer} title={date?.toLocaleString("en-PH")}>
+                        <span className="sr-only">{mine ? "You" : person.name}: {date && clockTime(date)}</span>
+                        {isOffer && <div className={styles.price}>
+                          <span>{item.senderRole === "broker" ? "Counteroffer" : "Offer"}</span>
+                          <strong>{money(item.offerAmount)}</strong>
+                        </div>}
+                        {(!isOffer || !["I would like to make an offer.", "Here is my counteroffer."].includes(item.text)) && <p>{item.text}</p>}
+                        {actionable && (
+                          <div className={styles.actions}>
+                            <button type="button" disabled={working} onClick={() => void setStatus("accepted")}>Accept</button>
+                            {role === "broker" && <button type="button" disabled={working} onClick={() => void setStatus("rejected")}>Decline</button>}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {showLatest && <button className={styles.latest} aria-label="Jump to latest message" onClick={scrollToLatest}><ArrowDown size={18} /></button>}
 
-            {(selected.status ?? "active") === "active" ? <div className="border-t border-slate-200 bg-white p-3 sm:p-4">{role === "broker" && latestOffer && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3.5 py-3"><p className="text-sm font-medium text-emerald-900">Respond to {money(latestOffer)}</p><div className="flex gap-2"><button onClick={() => void setStatus("rejected")} disabled={working} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 disabled:opacity-50"><X size={14} />Decline</button><button onClick={() => void setStatus("accepted")} disabled={working} className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><Check size={14} />Accept</button></div></div>}{role === "buyer" && latestOffer && latestOfferMessage?.senderRole === "broker" && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3.5 py-3"><p className="text-sm font-medium text-emerald-900">Broker offer: {money(latestOffer)}</p><button onClick={() => void setStatus("accepted")} disabled={working} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"><Check size={15} />{working ? "Confirming…" : "Accept offer"}</button></div>}
-              <form onSubmit={sendMessage} className="rounded-xl border border-slate-200 bg-white p-3 focus-within:border-blue-300"><textarea rows={2} aria-label="Message" value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Write a message…" className="w-full resize-none bg-transparent px-1 text-base leading-6 sm:text-sm text-slate-900 outline-none placeholder:text-slate-400" /><div className="mt-2 flex items-center gap-2 border-t border-slate-100 pt-2"><label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg bg-slate-50 px-3 sm:flex-none text-xs font-semibold text-slate-600"><span>₱</span><input type="number" min="1" aria-label={role === "buyer" ? "Offer amount in pesos" : "Counteroffer amount in pesos"} value={offer} onChange={(event) => setOffer(event.target.value)} placeholder={role === "buyer" ? "Add offer" : "Counteroffer"} className="min-w-0 flex-1 bg-transparent text-base font-medium sm:text-sm text-slate-900 outline-none placeholder:text-slate-400 sm:w-32" /></label><button disabled={working || (!message.trim() && !offer)} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 sm:ml-auto"><Send size={15} />{working ? "Sending…" : "Send"}</button></div></form></div>
-              : selected.status === "accepted"
-                ? <PostAgreementPanel key={selected.id} negotiation={selected} role={role} userId={userId} onError={setError} />
-                : <div className="border-t border-red-100 bg-red-50 px-4 py-3 text-center text-sm font-medium text-red-700">Offer declined</div>}
-          </section>}
-        </div>}
-    </div>
-  </main>;
+            {active ? (
+              <form className={styles.composer} onSubmit={sendMessage}>
+                {draft.showOffer && (
+                  <label className={styles.amount}>
+                    {offerLabel}
+                    <span>₱</span>
+                    <input type="number" inputMode="numeric" min="1" aria-label={role === "buyer" ? "Offer amount in pesos" : "Counteroffer amount in pesos"}
+                      autoFocus value={offer} onChange={event => updateDraft({offer: event.target.value})} placeholder="Amount" disabled={working} />
+                    <button type="button" aria-label="Remove offer" disabled={working} onClick={() => updateDraft({offer: "", showOffer: false})}><X size={17} /></button>
+                  </label>
+                )}
+                <div className={styles.entry}>
+                  <button type="button" className={styles.peso} aria-label={offerLabel} title={offerLabel} aria-expanded={draft.showOffer}
+                    disabled={working} onClick={() => updateDraft({showOffer: !draft.showOffer, offer: ""})}>₱</button>
+                  <textarea key={selected.id} rows={1} aria-label="Message" value={message} readOnly={working} placeholder="Message"
+                    onChange={event => updateDraft({message: event.target.value})}
+                    onKeyDown={event => {
+                      if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && window.matchMedia("(pointer: fine)").matches) {
+                        event.preventDefault();
+                        event.currentTarget.form?.requestSubmit();
+                      }
+                    }} />
+                  <button type="submit" aria-label="Send message" disabled={working || (!message.trim() && !offer)} className={styles.send}><Send size={20} /></button>
+                </div>
+              </form>
+            ) : selected.status === "accepted"
+              ? <PostAgreementPanel key={selected.id} negotiation={selected} userId={userId} onError={setError} />
+              : <p className={styles.muted}>Offer declined</p>}
+          </section>
+        ) : <div className={styles.empty}><MessageCircle size={48} strokeWidth={1.4} /><span>Negotiations</span></div>}
+      </div>
+    </main>
+  );
 }
 
-function Status({ status }: { status: Status }) {
-  const style = status === "accepted" ? "bg-emerald-100 text-emerald-700" : status === "rejected" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700";
-  return <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-semibold capitalize ${style}`}>{status}</span>;
+function clockTime(date: Date) {
+  return date.toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" });
 }
 
-function ParticipantAvatar({ photo, name, participantRole, className }: { photo?: string; name: string; participantRole: Role; className: string }) {
+function dateLabel(date: Date) {
+  return date.toDateString() === new Date().toDateString() ? "Today"
+    : date.toLocaleDateString("en-PH", {month: "short", day: "numeric", year: "numeric"});
+}
+
+function shortDate(date: Date) {
+  return dateLabel(date) === "Today" ? clockTime(date) : date.toLocaleDateString("en-PH", {month: "short", day: "numeric"});
+}
+
+function ParticipantAvatar({ photo, name, className }: { photo?: string; name: string; className: string }) {
   const safePhoto = isRemoteImageUrl(photo) ? photo : "";
-  return <div
-    role={safePhoto ? "img" : undefined}
-    aria-label={safePhoto ? `${name}'s profile photo` : undefined}
-    style={safePhoto ? { backgroundImage: `url("${safePhoto}")` } : undefined}
-    className={`flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-100 bg-cover bg-center text-slate-500 ${className}`}
-  >
-    {!safePhoto && (participantRole === "broker" ? <Building2 size={16} aria-hidden="true" /> : <UserRound size={16} aria-hidden="true" />)}
-  </div>;
+  const initials = name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase();
+  return <span aria-hidden="true" style={safePhoto ? {backgroundImage: `url("${safePhoto}")`} : undefined}
+    className={`${styles.avatar} ${className}`}>{!safePhoto && initials}</span>;
 }
 
-function PostAgreementPanel({ negotiation, role, userId, onError }: { negotiation: Negotiation; role: Role; userId: string; onError: (message: string) => void }) {
-  const [expanded, setExpanded] = useState(true);
+function PostAgreementPanel({ negotiation, userId, onError }: { negotiation: Negotiation; userId: string; onError: (message: string) => void }) {
+  const [expanded, setExpanded] = useState(false);
   const [scheduledFor, setScheduledFor] = useState(negotiation.viewing?.scheduledFor ?? "");
   const [location, setLocation] = useState(negotiation.viewing?.location ?? "");
   const [notes, setNotes] = useState(negotiation.viewing?.notes ?? "");
@@ -338,8 +494,11 @@ function PostAgreementPanel({ negotiation, role, userId, onError }: { negotiatio
   };
 
   return <div className="border-t border-emerald-200 bg-white">
-    <button onClick={() => setExpanded((current) => !current)} className="flex w-full items-center justify-between gap-4 bg-emerald-50 px-5 py-4 text-left"><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-white"><Check size={20} /></span><div><p className="text-sm font-semibold text-emerald-900">Price agreed at {money(negotiation.agreedPrice)}</p><p className="mt-0.5 text-xs text-emerald-700">Continue with contact, viewing, and requirements—no online payment.</p></div></div><span className="whitespace-nowrap text-xs font-semibold text-emerald-700">{expanded ? "Hide next steps" : "Show next steps"}</span></button>
-    {expanded && <div className="max-h-[22rem] overflow-y-auto p-4 sm:p-5">
+    <button aria-expanded={expanded} onClick={() => setExpanded(current => !current)} className="flex w-full items-center gap-2 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">
+      <Check size={18} /> Agreed · {money(negotiation.agreedPrice)}
+      <span className="ml-auto text-xs">{expanded ? "Hide details" : "Next steps"}</span>
+    </button>
+    {expanded && <div className="max-h-[min(22rem,45dvh)] overflow-y-auto p-4 sm:p-5">
       <div className="grid gap-4 xl:grid-cols-[0.8fr_1.1fr_1fr]">
         <section className="rounded-2xl border border-slate-200 p-4"><div className="flex items-center gap-2"><UserRound size={17} className="text-blue-600" /><h3 className="text-sm font-semibold">Contacts</h3></div><div className="mt-4 space-y-4"><ContactCard label="Buyer" contact={negotiation.buyerContact} /><ContactCard label="Broker" contact={negotiation.brokerContact} /></div></section>
 
