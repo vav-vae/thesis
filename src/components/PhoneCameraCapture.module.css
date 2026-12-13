@@ -23,6 +23,20 @@
 .title { font-size: 14px; font-weight: 650; line-height: 1.25; }
 .savedCount { color: #a8d6d4; font-size: 11px; line-height: 1.4; }
 .headerActions { display: flex; flex-shrink: 0; align-items: center; gap: 8px; }
+.angleAction {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 9px;
+  border-radius: 10px;
+  background: #153c42;
+  font-size: 12px;
+}
+.angleAction[aria-pressed="true"] { color: #6ee7b7; background: #10473f; }
+@media (max-width: 450px) { .angleAction span { display: none; } }
 
 .doneAction {
   min-height: 44px;
@@ -42,6 +56,7 @@
 }
 
 .viewfinder {
+  container-type: size;
   position: relative;
   grid-area: viewfinder;
   min-width: 0;
@@ -58,7 +73,13 @@
   pointer-events: none;
 }
 
-.overlapGuide { clip-path: inset(0 65% 0 0); }
+.overlapGuide {
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  clip-path: inset(0 65% 0 0);
+}
 .overlapImage { width: 100%; height: 100%; object-fit: contain; opacity: .4; transform: translateX(-65%); }
 .retakeImage { width: 100%; height: 100%; object-fit: contain; opacity: .35; }
 
@@ -72,6 +93,23 @@
 }
 
 .alignmentTarget[data-ready="true"] { color: #6ee7b7; }
+.shutter[data-ready="true"] { background: #6ee7b7; box-shadow: 0 0 0 3px #047857; }
+.bearings {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 5px;
+  padding: 6px 9px;
+  border-radius: 20px;
+  background: rgb(4 30 35 / 86%);
+  z-index: 2;
+  pointer-events: none;
+}
+.bearings span { width: 14px; height: 5px; border-radius: 4px; background: #72888b; }
+.bearings [data-hit="true"] { background: #6ee7b7; }
+.bearings [data-next="true"] { background: #fbbf24; outline: 1px solid white; }
 .targetRing { position: absolute; width: 38px; height: 38px; left: -19px; top: -19px; border: 2px solid currentColor; border-radius: 50%; background: rgb(0 0 0 / 20%); }
 .targetDot { position: absolute; width: 12px; height: 12px; left: -6px; top: -6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 2px rgb(0 0 0 / 50%); }
 

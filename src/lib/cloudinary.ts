@@ -1,10 +1,10 @@
 import { HttpResponseError, readJsonResponse } from "./http-response";
 import { panoramaApiFetch } from "./panorama-api";
+import { PANORAMA_WORKING_MAX_DIMENSION } from "./live-frame";
 
 const CLOUDINARY_CLOUD_NAME = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME || "dpnsayn8m";
 const CLOUDINARY_SOURCE_FOLDER = process.env.NEXT_PUBLIC_CLOUDINARY_SOURCE_FOLDER || "libot/panorama-sources";
 export const CLOUDINARY_UPLOAD_URL = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`;
-const PANORAMA_WORKING_MAX_DIMENSION = 1600;
 
 export const isRemoteImageUrl = (value: unknown): value is string =>
   typeof value === "string" && /^https:\/\//i.test(value);
@@ -20,6 +20,7 @@ async function uploadToCloudinary(
   if (!allowedTypes.includes(file.type)) throw new Error("Choose a JPG, PNG, WEBP image or a supported PDF document.");
   const authorization = await panoramaApiFetch("/uploads/sign", {
     method: "POST",
+    signal: purpose === "panorama-source" ? AbortSignal.timeout(25000) : undefined,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ purpose }),
   });
@@ -33,6 +34,7 @@ async function uploadToCloudinary(
   try {
     response = await fetch(uploadUrl, {
       method: "POST",
+      signal: purpose === "panorama-source" ? AbortSignal.timeout(60000) : undefined,
       body: formData,
     });
   } catch (error) {

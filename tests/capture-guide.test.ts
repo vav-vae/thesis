@@ -1,6 +1,40 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { guidedRow, steadyLens, type CaptureShotContext } from '../src/lib/capture-guide.ts';
 import { CAPTURE_GUIDE, CAPTURE_VIEWS, CAPTURE_STEPS, RECOMMENDED_CAPTURE_IMAGES, captureTurnStep, captureStepId, captureAlignment, retakeAlignment, capturePitchReady, captureTargetPitch, normalizeHeading, rearCameraHeading, rearCameraPitch, shortestTurn } from '../src/lib/capture-guide.ts';
+
+test('guided directions stay anchored across north and ignore duplicates and off-row shots', () => {
+  const shot = (heading: number, pitch = 0): CaptureShotContext => ({ view: 'around', phase: 'ring', heading, pitch });
+  const shots = [shot(350), shot(39), shot(40), shot(80, 30), shot(125)];
+  const row = guidedRow('around', 'ring', shots)!;
+  assert.equal(row.target, 80);
+  assert.equal(row.reached.filter(Boolean).length, 3);
+  assert.equal(captureAlignment('around', 'ring', 0, 84, null, row.target).ready, true);
+  assert.equal(guidedRow('around', 'ring', [...shots, shot(79)])?.target, 170);
+  const closed = guidedRow('around', 'ring', Array.from({length: 8}, (_, i) => shot(350 + i * 45)))!;
+  assert.equal(closed.next, -1);
+  assert.equal(closed.target, null);
+});
+
+test('tilted rows start on the wall reference and poles have no bearing targets', () => {
+  const shots: CaptureShotContext[] = [{view: 'around', phase: 'ring', heading: 355, pitch: 1}];
+  assert.equal(guidedRow('top', 'bridge', shots)?.target, 355);
+  shots.push({ view: 'top', phase: 'bridge', heading: 358, pitch: 32 });
+  assert.equal(guidedRow('top', 'bridge', shots)?.target, 40);
+  assert.equal(guidedRow('top', 'ring', shots)?.target, 355);
+  assert.equal(guidedRow('top', 'pole', shots), null);
+  assert.equal(guidedRow('around', 'ring', []), null);
+});
+
+test('steady indicator requires continuous readings and handles wraparound and poles', () => {
+  const samples = [359, 0, .2, 0].map((heading, i) => ({ heading, pitch: 0, time: i * 100, absoluteHeading: false }));
+  assert.equal(steadyLens(samples, false), true);
+  assert.equal(steadyLens(samples.slice(1), false), false);
+  assert.equal(steadyLens([samples[0], samples[3]], false), false);
+  assert.equal(steadyLens([...samples, { ...samples[3], time: 400, heading: 5 }], false), false);
+  assert.equal(steadyLens(samples.map(s => ({ ...s, pitch: 90, heading: null })), true), true);
+  assert.equal(steadyLens(samples.map(s => ({ ...s, heading: null })), false), false);
+});
 
 test('the recommended capture plan connects each pole through tilted rows', () => {
   assert.equal(RECOMMENDED_CAPTURE_IMAGES, 38);

@@ -33,7 +33,7 @@ import { tourMetricsForStorage } from "@/lib/tour-metrics-storage";
 import { appendOverheadPhoto } from "@/lib/tour-regeneration";
 import { HttpResponseError, readJsonResponse } from "@/lib/http-response";
 import { formatCaptureDiagnostic, sanitizeDiagnosticText, type CaptureDiagnosticContext } from "@/lib/capture-diagnostics";
-import { cachedPromise, mapWithConcurrency } from "@/lib/promise-cache";
+import { cachedPromise, createUploadQueue, mapWithConcurrency } from "@/lib/promise-cache";
 import { CAPTURE_GUIDE, CAPTURE_VIEWS, MIN_CAPTURE_IMAGES, RECOMMENDED_CAPTURE_IMAGES, captureStepId, type CaptureShotContext, type CaptureStepId, type CaptureView } from "@/lib/capture-guide";
 import {
   isRemoteImageUrl,
@@ -131,6 +131,9 @@ export default function CreateVirtualTourPage() {
   const captureViewsRef = useRef(new Map<File, CaptureView>());
   const uploadCacheRef = useRef(new Map<File, Promise<string>>());
   const uploadOwnerRef = useRef("");
+  const [uploadDuringCapture, setUploadDuringCapture] = useState(true);
+  const uploadQueue = useRef<ReturnType<typeof createUploadQueue> | null>(null);
+  useEffect(() => () => uploadQueue.current?.close(), []);
   const inspectionCacheRef = useRef(new Map<File, Promise<Validation>>());
   const captureSessionDirtyRef = useRef(false);
   const workflowRevisionRef = useRef(0);
@@ -304,7 +307,11 @@ export default function CreateVirtualTourPage() {
         const uploadStarted = Date.now();
         try {
           const cached = uploadCacheRef.current.has(file);
-          const url = await cachedPromise(uploadCacheRef.current, file, () => uploadPanoramaSourceToCloudinary(file, user.uid));
+          const pending = uploadCacheRef.current.get(file);
+          // A background request may still be in flight when Finish is tapped.
+          // Retry once here if that request fails, just like an evicted upload.
+          const url = (pending && await pending.catch(() => null))
+            ?? await cachedPromise(uploadCacheRef.current, file, () => uploadPanoramaSourceToCloudinary(file, user.uid));
           completedUploads += 1;
           if (revision === workflowRevisionRef.current) setValidationStage(`Uploading photos · ${completedUploads} of ${selected.length}`);
           addDevLog("info", `${cached ? "Reused" : "Uploaded"} photo ${photoIndex + 1}/${selected.length}: ${file.name}.`, `Elapsed: ${Math.round(Date.now() - uploadStarted)} ms`);
@@ -449,6 +456,16 @@ export default function CreateVirtualTourPage() {
     updateCaptureView(file, captureView);
     if (deferRemoteValidation) captureSessionDirtyRef.current = true;
     await selectFiles([...filesRef.current, file], algorithm, ransacThreshold, deferRemoteValidation);
+    if (deferRemoteValidation && brokerId) {
+      uploadQueue.current?.enqueue(async () => {
+        if (auth.currentUser?.uid !== brokerId || !filesRef.current.includes(file)) return;
+        if (uploadOwnerRef.current !== brokerId) {
+          uploadCacheRef.current.clear();
+          uploadOwnerRef.current = brokerId;
+        }
+        await cachedPromise(uploadCacheRef.current, file, () => uploadPanoramaSourceToCloudinary(file, brokerId));
+      }, () => addDevLog("info", "Background upload interrupted. The photo will retry at review or generation."));
+    }
     return true;
   };
 
@@ -482,6 +499,7 @@ export default function CreateVirtualTourPage() {
   };
 
   const closeCaptureSession = () => {
+    uploadQueue.current?.close();
     setCameraOpen(false);
     if (captureSessionDirtyRef.current) {
       captureSessionDirtyRef.current = false;
@@ -554,6 +572,7 @@ export default function CreateVirtualTourPage() {
   };
 
   const finishCaptureAndGenerate = async () => {
+    uploadQueue.current?.close();
     setCameraOpen(false);
     captureSessionDirtyRef.current = false;
     const selected = filesRef.current;
@@ -720,7 +739,7 @@ export default function CreateVirtualTourPage() {
             <div className="border-y border-slate-200 bg-slate-50/60 p-6 sm:p-8">
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Step 2</p>
               <h2 className="mt-2 text-xl font-semibold">Capture around, top, and bottom</h2>
-              <p className="mt-2 text-sm leading-6 text-slate-500">Start with a full circle of level views, then add overlapping ceiling and floor views. Use at least {MIN_CAPTURE_IMAGES} landscape photos. Aim for about {RECOMMENDED_CAPTURE_IMAGES} photos with a wide landscape view. Keep some of the same room detail in each pair of neighboring shots and add a photo wherever the overlap looks thin. In live capture, take consecutive photos and switch between walls, ceiling, and floor without closing the camera. Tap Finish &amp; generate to create the tour, or Review photos to check the set first.</p>
+              <p className="mt-2 text-sm leading-6 text-slate-500">Start with a full circle of level photos. Keep the lens in one spot and overlap each view by 30–50%. Tap Next row once you’ve covered the circle. Keep wall details visible as you tilt toward the ceiling and floor. The full guide suggests {RECOMMENDED_CAPTURE_IMAGES} photos. You can finish earlier with at least {MIN_CAPTURE_IMAGES} overlapping landscape photos or add more wherever you see gaps.</p>
               <div className="mt-5 grid gap-2 sm:grid-cols-3" role="group" aria-label="Next photo type">
                 {CAPTURE_VIEWS.map((view) => <button key={view} type="button" aria-pressed={captureView === view} disabled={validating || generating || publishing} onClick={() => setCaptureView(view)} className={`rounded-xl border p-3 text-left disabled:opacity-50 ${captureView === view ? "border-blue-300 bg-blue-50 ring-2 ring-blue-100" : "border-slate-200 bg-white"}`}><p className="text-sm font-semibold">{CAPTURE_GUIDE[view].label}</p><p className="mt-1 text-xs text-slate-500">{sourceCaptureViews.filter((item) => item === view).length} photos added</p></button>)}
               </div>
@@ -730,9 +749,16 @@ export default function CreateVirtualTourPage() {
                 <h3 className="mt-2 text-lg font-semibold">{CAPTURE_GUIDE[captureView].title}</h3>
                 <p className="mt-1 text-sm leading-6 text-slate-600">{CAPTURE_GUIDE[captureView].direction}</p>
                 <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                  <button type="button" disabled={validating || generating || publishing} onClick={() => setCameraOpen(true)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"><Camera size={18} />Open phone camera</button>
+                  <button type="button" disabled={validating || generating || publishing} onClick={() => {
+                    uploadQueue.current = uploadDuringCapture ? createUploadQueue() : null;
+                    setCameraOpen(true);
+                  }} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"><Camera size={18} />Open phone camera</button>
                   <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700"><input type="file" accept="image/jpeg,image/png,image/webp" disabled={validating || generating || publishing} className="sr-only" onChange={(event) => { void addCapture(event.target.files?.[0]).catch(() => {}); event.currentTarget.value = ""; }} /><UploadCloud size={18} />Choose existing photo</label>
                 </div>
+                <label className="mt-3 flex items-center gap-2 text-sm text-slate-600">
+                  <input type="checkbox" checked={uploadDuringCapture} onChange={(event) => setUploadDuringCapture(event.target.checked)} />
+                  Upload saved photos to Cloudinary during live capture to shorten the wait after finishing.
+                </label>
                 <p className="mt-2 text-center text-xs text-slate-400">Landscape JPG, PNG, or WEBP · recommended 1280×720 or larger</p>
               </div>
               {validating && <p role="status" className="mt-4 flex items-center gap-2 text-sm text-blue-700"><LoaderCircle className="animate-spin" size={17} />{validationStage || "Checking photos…"}</p>}

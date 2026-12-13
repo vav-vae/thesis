@@ -1,6 +1,8 @@
 """Bounded spherical reconstruction for photographs taken from one position."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+import os
 from dataclasses import dataclass, field
 from heapq import heappop, heappush
 from time import perf_counter
@@ -184,106 +186,118 @@ def prepare_spherical_matches(images, detector, norm, ratio_threshold, ransac_th
     full_pairs_checked = previous_stats.get('full_pairs_checked', 0)
     use_probe = not full_search and norm == cv2.NORM_L2 and count > 40 and capture_views is not None and len(capture_views) == count
     probe_ids = {}
-    for first in range(count):
-        if on_progress:
-            on_progress(f"Checking overlap for photo {first + 1} of {count}")
-        for second in range(first + 1, count):
-            if requested_pairs is not None and (first, second) not in requested_pairs:
+    # Each row queries distinct destination indexes. Build indexes in
+    # original order on this thread (OpenCV RNG), then join the row before
+    # reusing an index. Camera graph updates remain ordered and serial.
+    workers = min(4, os.cpu_count() or 1) if norm == cv2.NORM_L2 and count >= 12 else 1
+
+    def search_photo(second):
+        started = perf_counter()
+        matches = _sift_ratio_matches(indexes[second], first_descriptors, search_params, ratio_threshold)
+        return matches, perf_counter() - started
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for first in range(count):
+            if on_progress:
+                on_progress(f"Checking overlap for photo {first + 1} of {count}")
+            a = features[first]
+            first_descriptors = descriptors[first]
+            if first_descriptors is None or not len(first_descriptors):
                 continue
-            pair_started = perf_counter()
-            a, b = features[first], features[second]
-            first_descriptors, second_descriptors = descriptors[first], descriptors[second]
-            if first_descriptors is None or second_descriptors is None:
-                continue
-            if len(first_descriptors) == 0 or len(second_descriptors) < 2:
-                continue
-            if norm == cv2.NORM_L2:
-                # Reuse one SIFT search index per destination photograph.
-                # Brute force compares every descriptor to every descriptor;
-                # at 40 photos that repeats billions of distance operations.
-                if second not in indexes:
-                    # Large sets otherwise spend most of the invocation on
-                    # approximate descriptor search. Geometry/inlier gates and
-                    # the final all-camera reprojection validation are unchanged.
-                    indexes[second] = cv2.flann_Index(second_descriptors, {"algorithm": 1, "trees": 4})
-                if use_probe and {capture_views[first], capture_views[second]} == {'top', 'bottom'}:
-                    if first not in probe_ids:
-                        cells = {}
-                        width, height = a.img_size
-                        raw_points = a.keypoints
-                        ordered = sorted(range(len(raw_points)), key=lambda i: -raw_points[i].response)
-                        for index in ordered:
-                            x, y = keypoints[first][index]
-                            cells.setdefault((min(15, int(x * 16 / width)), min(11, int(y * 12 / height))), index)
-                        selected = list(cells.values())[:192]
-                        selected_set = set(selected)
-                        selected.extend(index for index in ordered if index not in selected_set)
-                        probe_ids[first] = np.array(selected[:192], dtype=np.intp)
-                    if not _probe_has_overlap(indexes[second], search_params, first_descriptors, probe_ids[first], keypoints[first], keypoints[second], a.img_size, b.img_size, ratio_threshold, ransac_threshold):
-                        deferred_pairs.append((first, second))
-                        continue
-                query_indices, train_indices, distances = _sift_ratio_matches(
-                    indexes[second], first_descriptors, search_params, ratio_threshold,
-                )
-                candidate_count = len(first_descriptors)
-            else:
-                candidates = matcher.knnMatch(first_descriptors, second_descriptors, k=2)
-                candidate_count = len(candidates)
-                good = [pair[0] for pair in candidates if len(pair) == 2 and pair[0].distance < ratio_threshold * pair[1].distance]
-                query_indices = [match.queryIdx for match in good]
-                train_indices = [match.trainIdx for match in good]
-            full_pairs_checked += 1
-            good_count = len(query_indices)
-            if good_count < 10:
-                continue
-            source = keypoints[first][query_indices] - np.float32(a.img_size) / 2
-            target = keypoints[second][train_indices] - np.float32(b.img_size) / 2
-            homography, mask = cv2.findHomography(source, target, cv2.USAC_MAGSAC, ransac_threshold, maxIters=3000, confidence=.995)
-            if homography is None or mask is None or not np.isfinite(homography).all():
-                continue
-            inliers = int(mask.sum())
-            confidence = inliers / (8 + .3 * good_count)
-            if inliers < 15 or inliers / good_count < .2:
-                continue
-            condition = _rotation_condition(homography, a.img_size, b.img_size)
-            if condition > 2.5:
-                continue
-            try:
-                inverse = np.linalg.inv(homography)
-            except np.linalg.LinAlgError:
-                continue
-            if not np.isfinite(inverse).all():
-                continue
-            graph[first].add(second)
-            graph[second].add(first)
-            if norm == cv2.NORM_L2:
-                # Only geometric inliers are passed to camera refinement.
-                verified = mask.ravel() != 0
-                good = [
-                    cv2.DMatch(int(src), int(dst), float(distance))
-                    for src, dst, distance in zip(query_indices[verified], train_indices[verified], distances[verified])
-                ]
-                mask = np.ones(len(good), np.uint8)
-            alignment_points = _alignment_sample(good, mask, keypoints[first], a.img_size)
-            forward, reverse = pairwise[first * count + second], pairwise[second * count + first]
-            for match, src, dst, matrix, points in (
-                (forward, first, second, homography, alignment_points),
-                (reverse, second, first, inverse, [cv2.DMatch(m.trainIdx, m.queryIdx, m.distance) for m in alignment_points]),
-            ):
-                match.src_img_idx, match.dst_img_idx = src, dst
-                # Confidence 1 was a heuristic filter, not a geometry test.
-                # Keep verified lower-score links visible to native refinement.
-                match.H, match.confidence, match.num_inliers = matrix, max(1.01, confidence), len(points)
-                match.matches, match.inliers_mask = tuple(points), (1,) * len(points)
-            reports.append({
-                'pair': len(reports) + 1, 'from_index': first, 'to_index': second,
-                'keypoints_base': len(keypoints[first]), 'keypoints_next': len(keypoints[second]),
-                'candidate_matches': candidate_count, 'good_matches': good_count,
-                'inliers': inliers, 'inlier_ratio': round(inliers / good_count, 4),
-                'alignment_matches': len(alignment_points),
-                'rotation_condition': round(condition, 4),
-                'processing_ms': round((perf_counter() - pair_started) * 1000, 2),
-            })
+            destinations = []
+            for second in range(first + 1, count):
+                if requested_pairs is not None and (first, second) not in requested_pairs:
+                    continue
+                second_descriptors = descriptors[second]
+                if second_descriptors is None or len(second_descriptors) < 2:
+                    continue
+                if norm == cv2.NORM_L2:
+                    if second not in indexes:
+                        indexes[second] = cv2.flann_Index(second_descriptors, {"algorithm": 1, "trees": 4})
+                    if use_probe and {capture_views[first], capture_views[second]} == {'top', 'bottom'}:
+                        if first not in probe_ids:
+                            cells = {}
+                            width, height = a.img_size
+                            raw_points = a.keypoints
+                            ordered = sorted(range(len(raw_points)), key=lambda i: -raw_points[i].response)
+                            for index in ordered:
+                                x, y = keypoints[first][index]
+                                cells.setdefault((min(15, int(x * 16 / width)), min(11, int(y * 12 / height))), index)
+                            selected = list(cells.values())[:192]
+                            selected_set = set(selected)
+                            selected.extend(index for index in ordered if index not in selected_set)
+                            probe_ids[first] = np.array(selected[:192], dtype=np.intp)
+                        if not _probe_has_overlap(indexes[second], search_params, first_descriptors, probe_ids[first], keypoints[first], keypoints[second], a.img_size, features[second].img_size, ratio_threshold, ransac_threshold):
+                            deferred_pairs.append((first, second))
+                            continue
+                destinations.append(second)
+            results = pool.map(search_photo, destinations) if workers > 1 else None
+            for second in destinations:
+                pair_started = perf_counter()
+                b = features[second]
+                if norm == cv2.NORM_L2:
+                    matches, elapsed = next(results) if results is not None else search_photo(second)
+                    pair_started = perf_counter() - elapsed
+                    query_indices, train_indices, distances = matches
+                    candidate_count = len(first_descriptors)
+                else:
+                    candidates = matcher.knnMatch(first_descriptors, descriptors[second], k=2)
+                    candidate_count = len(candidates)
+                    good = [pair[0] for pair in candidates if len(pair) == 2 and pair[0].distance < ratio_threshold * pair[1].distance]
+                    query_indices = [match.queryIdx for match in good]
+                    train_indices = [match.trainIdx for match in good]
+                full_pairs_checked += 1
+                good_count = len(query_indices)
+                if good_count < 10:
+                    continue
+                source = keypoints[first][query_indices] - np.float32(a.img_size) / 2
+                target = keypoints[second][train_indices] - np.float32(b.img_size) / 2
+                homography, mask = cv2.findHomography(source, target, cv2.USAC_MAGSAC, ransac_threshold, maxIters=3000, confidence=.995)
+                if homography is None or mask is None or not np.isfinite(homography).all():
+                    continue
+                inliers = int(mask.sum())
+                confidence = inliers / (8 + .3 * good_count)
+                if inliers < 15 or inliers / good_count < .2:
+                    continue
+                condition = _rotation_condition(homography, a.img_size, b.img_size)
+                if condition > 2.5:
+                    continue
+                try:
+                    inverse = np.linalg.inv(homography)
+                except np.linalg.LinAlgError:
+                    continue
+                if not np.isfinite(inverse).all():
+                    continue
+                graph[first].add(second)
+                graph[second].add(first)
+                if norm == cv2.NORM_L2:
+                    # Only geometric inliers are passed to camera refinement.
+                    verified = mask.ravel() != 0
+                    good = [
+                        cv2.DMatch(int(src), int(dst), float(distance))
+                        for src, dst, distance in zip(query_indices[verified], train_indices[verified], distances[verified])
+                    ]
+                    mask = np.ones(len(good), np.uint8)
+                alignment_points = _alignment_sample(good, mask, keypoints[first], a.img_size)
+                forward, reverse = pairwise[first * count + second], pairwise[second * count + first]
+                for match, src, dst, matrix, points in (
+                    (forward, first, second, homography, alignment_points),
+                    (reverse, second, first, inverse, [cv2.DMatch(m.trainIdx, m.queryIdx, m.distance) for m in alignment_points]),
+                ):
+                    match.src_img_idx, match.dst_img_idx = src, dst
+                    # Confidence 1 was a heuristic filter, not a geometry test.
+                    # Keep verified lower-score links visible to native refinement.
+                    match.H, match.confidence, match.num_inliers = matrix, max(1.01, confidence), len(points)
+                    match.matches, match.inliers_mask = tuple(points), (1,) * len(points)
+                reports.append({
+                    'pair': len(reports) + 1, 'from_index': first, 'to_index': second,
+                    'keypoints_base': len(keypoints[first]), 'keypoints_next': len(keypoints[second]),
+                    'candidate_matches': candidate_count, 'good_matches': good_count,
+                    'inliers': inliers, 'inlier_ratio': round(inliers / good_count, 4),
+                    'alignment_matches': len(alignment_points),
+                    'rotation_condition': round(condition, 4),
+                    'processing_ms': round((perf_counter() - pair_started) * 1000, 2),
+                })
     components = []
     remaining = set(range(count))
     while remaining:
@@ -298,6 +312,7 @@ def prepare_spherical_matches(images, detector, norm, ratio_threshold, ransac_th
     stats = {
         'total_possible_pairs': previous_stats.get('total_possible_pairs', count * (count - 1) // 2),
         'full_pairs_checked': full_pairs_checked,
+        'matching_workers': workers,
         'opposite_view_pairs_deferred': len(deferred_pairs),
         'expanded_full_search': bool(full_search and requested_pairs),
         'feature_extraction_ms': feature_ms,
@@ -377,7 +392,7 @@ def _pair_reprojection_error(first_camera, second_camera, source, target):
     return float(np.median(distances)), np.mean(front)
 
 
-def _alignment_quality(prepared, cameras):
+def _alignment_quality(prepared, cameras, correspondences=None, pair_errors=None):
     """Check fitted cameras against real inlier pixels, including every photo.
 
     A solver success flag alone does not establish a usable fit. Conversely,
@@ -395,9 +410,12 @@ def _alignment_quality(prepared, cameras):
     graph = [set() for _ in range(count)]
     errors, per_photo = [], [[] for _ in range(count)]
     rejected = 0
-    for first, second, source, target in _alignment_correspondences(prepared):
+    for first, second, source, target in (correspondences if correspondences is not None
+                                          else _alignment_correspondences(prepared)):
         median, front_ratio = _pair_reprojection_error(cameras[first], cameras[second], source, target)
         tolerance = max(6., .015 * max(prepared.features[second].img_size))
+        if pair_errors is not None:
+            pair_errors.append(median if front_ratio >= .9 else np.inf)
         errors.append(median)
         per_photo[first].append(median)
         per_photo[second].append(median)
@@ -422,13 +440,58 @@ def _alignment_quality(prepared, cameras):
     }
 
 
+def _polish_alignment(prepared, cameras, report):
+    """Try a tighter robust fit without sacrificing verified overlaps."""
+    if (report.get('median_reprojection_error_px') or 0) < 1:
+        return cameras, report
+    try:
+        pairs = list(_alignment_correspondences(prepared))
+        before = []
+        original = _alignment_quality(prepared, cameras, pairs, before)
+        if not original['valid']:
+            return cameras, report
+        trusted = [pair for pair, error in zip(pairs, before)
+                   if error <= 2 * max(6., .015 * max(prepared.features[pair[1]].img_size))]
+        # A textured poster can contribute hundreds of matches while a
+        # nearby plain wall supplies only a handful. Cap each link's total
+        # influence while keeping every measured direction in the fit.
+        balance = np.concatenate([np.full(len(source), min(1., 24 / len(source)))
+                                  for _, _, source, _ in trusted])
+        refined = _refine_ray_rotations(prepared, cameras, trusted, huber=.005, balance=balance)
+        start = np.stack([camera.R for camera in cameras])
+        change = np.stack([camera.R for camera in refined]) - start
+        baseline = original['median_reprojection_error_px']
+        best, best_report = cameras, report
+        for step in (1., .5, .25, .125, .0625):
+            candidate = _copy_cameras(cameras)
+            for camera, rotation in zip(candidate, _nearest_rotations(start + step * change)):
+                camera.R = rotation.astype(np.float32)
+            after = []
+            quality = _alignment_quality(prepared, candidate, pairs, after)
+            if not quality['valid'] or quality['median_reprojection_error_px'] >= best_report['median_reprojection_error_px']:
+                continue
+            # Retain every verified link and bound local regressions even
+            # when the median across the whole room improves.
+            for pair, old, new in zip(pairs, before, after):
+                limit = 2 * max(6., .015 * max(prepared.features[pair[1]].img_size))
+                if old <= limit and new > min(limit, old + max(1., .15 * old)):
+                    break
+            else:
+                best, best_report = candidate, {**report, **quality, 'rotation_refined': True,
+                                                 'initial_reprojection_error_px': baseline}
+        return best, best_report
+    except (cv2.error, np.linalg.LinAlgError, FloatingPointError):
+        pass
+    return cameras, report
+
+
 def _nearest_rotations(matrices):
     left, _, right = np.linalg.svd(matrices)
     left[:, :, -1] *= np.linalg.det(left @ right)[:, None]
     return left @ right
 
 
-def _refine_ray_rotations(prepared, cameras, correspondences=None):
+def _refine_ray_rotations(prepared, cameras, correspondences=None, *, huber=.02, balance=None):
     """Refit rotations using Huber-weighted unit rays at the estimated focals."""
     inverse_intrinsics = [np.linalg.inv(camera.K()) for camera in cameras]
     first_indices, second_indices, first_rays, second_rays = [], [], [], []
@@ -450,7 +513,9 @@ def _refine_ray_rotations(prepared, cameras, correspondences=None):
         first_world = np.einsum('nij,nj->ni', rotations[first_indices], first_rays)
         second_world = np.einsum('nij,nj->ni', rotations[second_indices], second_rays)
         distance = np.linalg.norm(first_world - second_world, axis=1)
-        weights = (1. / np.maximum(1., distance / .02))[:, None, None]
+        weights = (1. / np.maximum(1., distance / huber))[:, None, None]
+        if balance is not None:
+            weights *= balance[:, None, None]
         covariance = np.zeros_like(rotations)
         np.add.at(covariance, first_indices, second_world[:, :, None] * first_rays[:, None, :] * weights)
         np.add.at(covariance, second_indices, first_world[:, :, None] * second_rays[:, None, :] * weights)
@@ -856,7 +921,10 @@ def _blend_source_seams(working, cameras, rotations, owner, evidence, gains, fal
         previous_source = source[core][-4:].copy()
         delta = blended[halo] - source
         delta[(mask[halo] == 0) | (evidence[halo] == 0)] = 0
-        smooth_delta = cv2.GaussianBlur(delta, (9, 9), 0)[core]
+        # Reject narrow duplicate edges before estimating the exposure shift.
+        # Median radius 2 plus Gaussian radius 2 fits the four-row halo.
+        padded = cv2.copyMakeBorder(delta, 0, 0, 4, 4, cv2.BORDER_WRAP)
+        smooth_delta = cv2.GaussianBlur(cv2.medianBlur(padded, 5), (5, 5), 0)[core, 4:-4]
         detail_difference = np.max(np.abs(delta[core] - smooth_delta), axis=2)
         detail_weight = np.clip((detail_difference.astype(np.float32) - 12) / 24, 0, 1)
         colors = np.clip(
@@ -1046,6 +1114,7 @@ def reconstruct_sphere(images, detector, norm, ratio_threshold, ransac_threshold
             prepared = expanded
             working, features, pairwise, reports = prepared.working, prepared.features, prepared.pairwise, prepared.reports
             cameras, alignment_report = _refine_cameras(prepared, on_progress)
+        cameras, alignment_report = _polish_alignment(prepared, cameras, alignment_report)
         # Level using the surrounding ring only: ceiling/floor cameras must not
         # pull the horizon toward their tilted viewing directions. Labels guide
         # leveling, never fabricate camera poses or bypass matching.
@@ -1076,7 +1145,7 @@ def reconstruct_sphere(images, detector, norm, ratio_threshold, ransac_threshold
             )
         from .ceiling import correct_ceiling, restore_zenith
         panorama, evidence, ceiling_report = correct_ceiling(prepared, cameras, rotations, capture_views, panorama, evidence, on_progress)
-        if not ceiling_report['applied']:
+        if not ceiling_report['applied'] and capture_views and 'top' in capture_views:
             reference = restore_zenith(
                 prepared, cameras, rotations, capture_views, panorama, evidence,
                 render_report['exposure_gains'],

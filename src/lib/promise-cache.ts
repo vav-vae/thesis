@@ -11,6 +11,21 @@ export function cachedPromise<Key, Value>(cache: Map<Key, Promise<Value>>, key: 
   return pending;
 }
 
+// Keep capture responsive even on a slow uplink. Closing the session drops
+// queued work, while an in-flight upload stays available to the final pass.
+export function createUploadQueue() {
+  let tail = Promise.resolve();
+  let closed = false;
+  return {
+    enqueue(upload: () => Promise<void>, onFailure: () => void) {
+      tail = tail.then(async () => {
+        if (!closed) await upload();
+      }).catch(onFailure);
+    },
+    close() { closed = true; },
+  };
+}
+
 export async function mapWithConcurrency<Item, Result>(items: readonly Item[], concurrency: number, map: (item: Item, index: number) => Promise<Result>): Promise<Result[]> {
   if (!Number.isInteger(concurrency) || concurrency < 1) throw new Error("Concurrency must be a positive integer.");
   const results = new Array<Result>(items.length);

@@ -4,9 +4,10 @@
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Camera, Check, ChevronUp, Compass, LoaderCircle, Maximize2, Minimize2, MoreHorizontal, RefreshCcw, RotateCcw, SwitchCamera, Upload, X } from "lucide-react";
-import { CAPTURE_GUIDE, CAPTURE_VIEWS, CAPTURE_STEPS, MIN_CAPTURE_IMAGES, RECOMMENDED_CAPTURE_IMAGES, captureTurnStep, captureStepId, captureAlignment, retakeAlignment, rearCameraHeading, rearCameraPitch, type CaptureShotContext, type CaptureStepId, type CapturePhase, type CaptureView } from "@/lib/capture-guide";
+import { CAPTURE_GUIDE, CAPTURE_VIEWS, CAPTURE_STEPS, MIN_CAPTURE_IMAGES, RECOMMENDED_CAPTURE_IMAGES, captureTurnStep, captureStepId, captureAlignment, guidedRow, steadyLens, type LensSample, retakeAlignment, rearCameraHeading, rearCameraPitch, type CaptureShotContext, type CaptureStepId, type CapturePhase, type CaptureView } from "@/lib/capture-guide";
 import styles from "./PhoneCameraCapture.module.css";
 import CapturedPhotoPreview, { LocalCaptureImage } from "./CapturedPhotoPreview";
+import { inspectLiveFrame, liveFrameSize } from "@/lib/live-frame";
 
 type PhoneCameraCaptureProps = {
   imageNumber: number;
@@ -41,10 +42,13 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
   const [saving, setSaving] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [captureError, setCaptureError] = useState("");
+  const [reviewHint, setReviewHint] = useState("");
   const [motionError, setMotionError] = useState("");
-  const [orientation, setOrientation] = useState<{ heading: number | null; pitch: number | null; absoluteHeading: boolean; time: number } | null>(null);
+  const [samples, setSamples] = useState<LensSample[]>([]);
+  const orientation = samples.at(-1);
+  const [videoAspect, setVideoAspect] = useState(0);
   const [sensorClock, setSensorClock] = useState(0);
-  const [previousHeadings, setPreviousHeadings] = useState<Partial<Record<`${CaptureView}:${CapturePhase}`, number | null>>>({});
+  const [guidedShots, setGuidedShots] = useState<CaptureShotContext[]>([]);
   const [capturePhase, setCapturePhase] = useState<CapturePhase>(replacement?.phase ?? "bridge");
   const [rearFacing, setRearFacing] = useState(true);
   const [motionEnabled, setMotionEnabled] = useState(false);
@@ -56,7 +60,7 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
   const [reviewEveryPhoto, setReviewEveryPhoto] = useState(false);
   const [savedMessage, setSavedMessage] = useState("");
   const [savedPhoto, setSavedPhoto] = useState<{ file: File; number: number; view: CaptureView; phase: CapturePhase } | null>(null);
-  const [showOverlap, setShowOverlap] = useState(Boolean(replacement));
+  const [showOverlap, setShowOverlap] = useState(true);
   const [savedPreviewOpen, setSavedPreviewOpen] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [activeStream, setActiveStream] = useState<MediaStream | null>(null);
@@ -69,28 +73,38 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
   const heading = sensorFresh ? orientation.heading : null;
   const pitch = sensorFresh ? orientation.pitch : null;
   const phase = captureView === "around" ? "ring" : capturePhase;
-  const headingKey = `${captureView}:${phase}` as const;
-  const alignment = replacement ? retakeAlignment(captureView, phase, pitch, heading, replacement.target, orientation?.absoluteHeading ?? false) : captureAlignment(captureView, phase, pitch, heading, previousHeadings[headingKey] ?? null);
-  const angleReady = alignment.ready;
+  const row = !replacement && sensorFresh && heading != null ? guidedRow(captureView, phase, guidedShots) : null;
+  const alignment = replacement
+    ? retakeAlignment(captureView, phase, pitch, heading, replacement.target, orientation?.absoluteHeading ?? false)
+    : captureAlignment(captureView, phase, pitch, heading, null, row?.target);
+  const steady = sensorFresh && sensorClock - orientation.time < 400 && steadyLens(samples, phase === "pole");
+  const angleReady = alignment.ready && steady;
+  const positionHint = alignment.ready
+    ? steady ? "Steady · tap to capture" : "Hold still for a moment"
+    : alignment.message;
   const savedCount = replacement?.total ?? imageNumber - 1;
   const stepIndex = CAPTURE_STEPS.findIndex((step) => step.id === captureStepId(captureView, phase));
   const currentStep = CAPTURE_STEPS[stepIndex];
   const nextStep = CAPTURE_STEPS[stepIndex + 1];
   const rowCount = captureProgress[currentStep.id] ?? 0;
-  const rowComplete = rowCount >= currentStep.target;
+  const rowComplete = row ? row.next === -1
+    : rowCount >= currentStep.target && (!motionEnabled || phase === "pole" || !guidedShots.length);
   const turnStep = captureTurnStep(captureView, phase);
-  const canCompare = savedPhoto && savedPhoto.view === captureView && savedPhoto.phase === phase && phase !== "pole";
+  const canCompare = !replacement && savedPhoto && savedPhoto.view === captureView && savedPhoto.phase === phase && phase !== "pole";
   const completedRowMessage = !replacement && rowComplete
     ? nextStep ? "Row target reached · check overlap, then tap Next row" : "Final row target reached · check coverage before finishing"
     : null;
-  const guideMessage = replacement ? (!motionEnabled ? "Match the original photo" : !rearFacing ? "Switch to the rear camera to match the original" : !sensorFresh ? "Waiting for motion data · match the original photo visually" : alignment.message) : !motionEnabled ? (captureView === "around" ? "Keep level · overlap by 30–50%"
+  const guideMessage = replacement ? (!motionEnabled ? "Match the original photo" : !rearFacing ? "Switch to the rear camera to match the original" : !sensorFresh ? "Waiting for motion data · match the original photo visually" : positionHint) : !motionEnabled ? (captureView === "around" ? "Keep level · overlap by 30–50%"
     : phase === "pole" ? `Point ${captureView === "top" ? "directly overhead" : "directly below"}`
     : `Tilt ${captureView === "top" ? "up" : "down"} ${Math.abs(alignment.targetPitch)}° · overlap by 30–50%`)
     : !rearFacing ? "Switch to the rear camera for angle guidance"
     : !sensorFresh || pitch == null ? "Waiting for motion data · follow the visual overlap guide"
-    : alignment.message;
+    : positionHint;
 
-  const resetHeadings = () => setPreviousHeadings({});
+  const resetHeadings = () => {
+    setGuidedShots([]);
+    setSamples([]);
+  };
 
   useEffect(() => {
     const dialog = panelRef.current;
@@ -112,6 +126,7 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
     if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
     previewUrlRef.current = "";
     setPreview(null);
+    setReviewHint("");
   }, []);
 
   const startCamera = useCallback(async (requestedDeviceId?: string) => {
@@ -170,9 +185,14 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
     const video = videoRef.current;
     const request = cameraRequestRef.current;
     let cancelled = false;
+    const measureVideo = () => {
+      if (video.videoHeight) setVideoAspect(video.videoWidth / video.videoHeight);
+    };
+    video.addEventListener("resize", measureVideo);
     video.srcObject = activeStream;
     void video.play().then(() => {
       if (cancelled || request !== cameraRequestRef.current) return;
+      measureVideo();
       setCameraReady(true);
       setStarting(false);
     }).catch((error) => {
@@ -185,6 +205,7 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
     });
     return () => {
       cancelled = true;
+      video.removeEventListener("resize", measureVideo);
       if (video.srcObject === activeStream) video.srcObject = null;
     };
   }, [activeStream, stopCamera]);
@@ -215,14 +236,21 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
   useEffect(() => {
     if (!motionEnabled) return;
     let lastUpdate = 0;
+    let absolute: boolean | undefined;
     const updateHeading = (event: DeviceOrientationEvent) => {
       const now = Date.now();
       if (now - lastUpdate < 100) return;
+      const sample = { heading: rearCameraHeading(event.alpha, event.beta, event.gamma),
+        pitch: rearCameraPitch(event.beta, event.gamma), absoluteHeading: event.absolute === true, time: now };
+      if (absolute !== undefined && (absolute !== sample.absoluteHeading || (!absolute && now - lastUpdate > 1500))) {
+        setGuidedShots([]);
+      }
+      absolute = sample.absoluteHeading;
       lastUpdate = now;
-      setOrientation({ heading: rearCameraHeading(event.alpha, event.beta, event.gamma), pitch: rearCameraPitch(event.beta, event.gamma), absoluteHeading: event.absolute === true, time: now });
+      setSamples(previous => [...previous.filter(item => now - item.time <= 500), sample]);
       setSensorClock(now);
     };
-    const timer = window.setInterval(() => setSensorClock(Date.now()), 500);
+    const timer = window.setInterval(() => setSensorClock(Date.now()), 200);
     window.addEventListener("deviceorientation", updateHeading, true);
     return () => {
       window.clearInterval(timer);
@@ -236,12 +264,20 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
       if (typeof DeviceOrientationEvent === "undefined") throw new Error("Motion sensors are unavailable on this device.");
       const orientationApi = DeviceOrientationEvent as typeof DeviceOrientationEvent & { requestPermission?: () => Promise<"granted" | "denied"> };
       if (orientationApi.requestPermission && await orientationApi.requestPermission() !== "granted") throw new Error("Motion permission was denied.");
-      setOrientation(null);
       resetHeadings();
       setMotionEnabled(true);
     } catch (error) {
       setMotionError(error instanceof Error ? error.message : "The angle guide is unavailable.");
       onDebugRef.current?.("Motion guide could not be enabled.", error instanceof Error ? `${error.name}: ${error.message}` : String(error));
+    }
+  };
+
+  const toggleMotion = () => {
+    if (!motionEnabled) void enableMotionGuide();
+    else {
+      setMotionEnabled(false);
+      setMotionError("");
+      resetHeadings();
     }
   };
 
@@ -262,13 +298,15 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
   const savePhoto = async (file: File, capturedHeading: number | null, capturedPitch: number | null, absoluteHeading: boolean) => {
     const accepted = await onCapture(file, capturedHeading ?? undefined, { view: captureView, phase, pitch: capturedPitch, heading: capturedHeading, absoluteHeading });
     if (accepted === false) throw new Error("This photo was not accepted. Follow the selected view’s capture guide and try again.");
-    if (phase !== "pole") setPreviousHeadings((previous) => ({ ...previous, [headingKey]: capturedHeading }));
+    if (!replacement && phase !== "pole" && capturedHeading != null && capturedPitch != null) {
+      setGuidedShots(previous => [...previous, { view: captureView, phase, heading: capturedHeading, pitch: capturedPitch, absoluteHeading }]);
+    }
     setSavedMessage(`Photo ${imageNumber} saved`);
     setSavedPhoto({ file, number: imageNumber, view: captureView, phase });
     clearPreview();
   };
 
-  const capture = async () => {
+  const capture = async (capturedAt: number) => {
     const video = videoRef.current;
     if (captureBusyRef.current) return;
     if (!video || !video.videoWidth || !video.videoHeight) {
@@ -278,9 +316,9 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
     setCaptureError("");
     setSavedMessage("");
     // Snapshot the lens heading before JPEG encoding or review can move it.
-    const capturedHeading = sensorFresh && orientation && Date.now() - orientation.time < 1500 ? heading : null;
+    const capturedHeading = sensorFresh && orientation && capturedAt - orientation.time < 1500 ? heading : null;
     const absoluteHeading = orientation?.absoluteHeading === true;
-    const capturedPitch = sensorFresh && orientation && Date.now() - orientation.time < 1500 ? pitch : null;
+    const capturedPitch = sensorFresh && orientation && capturedAt - orientation.time < 1500 ? pitch : null;
     const request = cameraRequestRef.current;
     captureBusyRef.current = true;
     setSaving(true);
@@ -288,24 +326,34 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
     try {
       const canvas = document.createElement("canvas");
       const rotateToLandscape = isLandscape && video.videoHeight > video.videoWidth;
-      canvas.width = rotateToLandscape ? video.videoHeight : video.videoWidth;
-      canvas.height = rotateToLandscape ? video.videoWidth : video.videoHeight;
+      const size = liveFrameSize(video.videoWidth, video.videoHeight, rotateToLandscape);
+      canvas.width = size.width;
+      canvas.height = size.height;
       const context = canvas.getContext("2d");
       if (!context) throw new Error("The camera frame could not be prepared.");
+      context.imageSmoothingQuality = "high";
       if (rotateToLandscape) {
         const counterClockwise = screen.orientation?.angle === 270;
         context.translate(canvas.width / 2, canvas.height / 2);
         context.rotate(counterClockwise ? -Math.PI / 2 : Math.PI / 2);
-        context.drawImage(video, -video.videoWidth / 2, -video.videoHeight / 2);
+        context.drawImage(video, -canvas.height / 2, -canvas.width / 2, canvas.height, canvas.width);
       } else {
         context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      }
+      let warning = "";
+      try {
+        warning = inspectLiveFrame(canvas, phase === "pole");
+      } catch {
+        // Some mobile browsers restrict canvas readback. Keep capture available.
       }
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
       if (request !== cameraRequestRef.current) return;
       if (!blob) throw new Error("The camera frame could not be saved.");
-      capturedFile = new File([blob], `capture-${captureView}-${imageNumber}-${Date.now()}.jpg`, { type: "image/jpeg", lastModified: Date.now() });
-      if (replacement || reviewEveryPhoto) createPreview(capturedFile, capturedHeading, capturedPitch, absoluteHeading);
-      else await savePhoto(capturedFile, capturedHeading, capturedPitch, absoluteHeading);
+      capturedFile = new File([blob], `capture-${captureView}-${imageNumber}-${capturedAt}.jpg`, { type: "image/jpeg", lastModified: capturedAt });
+      if (replacement || reviewEveryPhoto || warning) {
+        createPreview(capturedFile, capturedHeading, capturedPitch, absoluteHeading);
+        setReviewHint(warning);
+      } else await savePhoto(capturedFile, capturedHeading, capturedPitch, absoluteHeading);
     } catch (error) {
       if (capturedFile) createPreview(capturedFile, capturedHeading, capturedPitch, absoluteHeading);
       onDebugRef.current?.("Live camera photo capture failed.", error instanceof Error ? `${error.name}: ${error.message}\n${error.stack || ""}` : String(error));
@@ -346,6 +394,13 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
     await startCamera(devices[next].deviceId);
   };
 
+  const finish = () => {
+    if (captureBusyRef.current || !onFinish) return;
+    stopCamera();
+    clearPreview();
+    onFinish();
+  };
+
   const close = () => {
     if (captureBusyRef.current) return;
     stopCamera();
@@ -373,6 +428,10 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
             <p className={styles.savedCount}>{savedCount} saved</p>
           </div>
           <div className={styles.headerActions}>
+            {!preview && cameraReady && <button type="button" className={styles.angleAction} aria-pressed={motionEnabled}
+              disabled={saving} onClick={toggleMotion} aria-label="Angle guide">
+              <Compass size={17} /><span>Angle guide</span>
+            </button>}
             {savedPhoto && <button type="button" disabled={saving} aria-label="Preview last photo" title="Preview last photo" onClick={() => setSavedPreviewOpen(true)} className={styles.lastPhoto}><LocalCaptureImage file={savedPhoto.file} alt="" className="size-full object-cover" /></button>}
             <button type="button" onClick={close} disabled={saving || (!replacement && preview != null)} className={styles.doneAction}>{replacement ? "Cancel retake" : "Review photos"}</button>
           </div>
@@ -384,13 +443,17 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
           {starting && <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950"><LoaderCircle className="animate-spin text-blue-300" size={32} /><p className="text-sm text-white/70">Starting camera…</p></div>}
           {!preview && cameraReady && <>
             {replacement && showOverlap && <div className={styles.retakeGuide} aria-hidden="true"><LocalCaptureImage file={replacement.original} alt="" className={styles.retakeImage} /></div>}
-            {canCompare && showOverlap && <div className={styles.overlapGuide} aria-hidden="true"><LocalCaptureImage file={savedPhoto.file} alt="" className={styles.overlapImage} /></div>}
+            {canCompare && showOverlap && videoAspect > 1 && <div className={styles.overlapGuide}
+              style={{ width: `min(100%, ${videoAspect * 100}cqh)`, aspectRatio: videoAspect }} aria-hidden="true"><LocalCaptureImage file={savedPhoto.file} alt="" className={styles.overlapImage} /></div>}
+            {row && <div className={styles.bearings} role="img" aria-label={`${row.reached.filter(Boolean).length} of ${row.reached.length} suggested directions captured`}>
+              {row.reached.map((hit, index) => <span key={index} data-hit={hit} data-next={index === row.next} />)}
+            </div>}
             {!completedRowMessage && motionEnabled && sensorFresh && pitch != null && <div className={styles.alignmentTarget} data-ready={angleReady} aria-hidden="true">
               <span className={styles.targetRing} />
               <span className={styles.targetDot} style={{ transform: `translate(${Math.max(-70, Math.min(70, (alignment.turn ?? 0) * 2))}px, ${Math.max(-70, Math.min(70, -(alignment.pitchError ?? 0) * 2))}px)` }} />
             </div>}
             <div className={styles.hint}>
-              {completedRowMessage || angleReady ? <Check size={18} className="text-emerald-300" /> : alignment.direction === "up" ? <ArrowUp size={18} /> : alignment.direction === "down" ? <ArrowDown size={18} /> : alignment.direction === "right" ? <ArrowRight size={18} /> : alignment.direction === "left" ? <ArrowLeft size={18} /> : null}
+              {(completedRowMessage && (row || phase === "pole")) || angleReady ? <Check size={18} className="text-emerald-300" /> : alignment.direction === "up" ? <ArrowUp size={18} /> : alignment.direction === "down" ? <ArrowDown size={18} /> : alignment.direction === "right" ? <ArrowRight size={18} /> : alignment.direction === "left" ? <ArrowLeft size={18} /> : null}
               <p>{completedRowMessage ?? guideMessage}</p>
             </div>
           </>}
@@ -405,7 +468,8 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
               </div>
             </div>
           )}
-          {(captureError || (motionError && panel !== "guide")) && <div className={styles.feedback}>
+          {(captureError || reviewHint || (motionError && panel !== "guide")) && <div className={styles.feedback}>
+            {reviewHint && !captureError && <p role="status" className="text-amber-200">{reviewHint}</p>}
             {captureError && <p role="alert" className="text-red-200">{captureError}</p>}
             {motionError && <p role="status" className="text-amber-200">{motionError}</p>}
           </div>}
@@ -415,16 +479,16 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
           <button type="button" disabled={saving} onClick={() => setPanel("guide")} aria-haspopup="dialog" aria-controls="phone-camera-panel" aria-expanded={panel === "guide"} className={styles.guideTrigger}>
             <span className={styles.guideSummary}>
               <span className={styles.guideLabel}>Capture guide</span>
-              <span>{replacement ? `Original tilt ${Math.round(alignment.targetPitch)}°` : `${currentStep.label} · ${rowCount}/${currentStep.target}`}</span>
+              <span>{replacement ? `Original tilt ${Math.round(alignment.targetPitch)}°` : `${currentStep.label} · ${rowCount} saved`}</span>
             </span>
             <ChevronUp size={16} aria-hidden="true" />
           </button>
-          {!replacement && rowComplete && nextStep && onCaptureViewChange && (
+          {!replacement && rowCount > 0 && nextStep && onCaptureViewChange && (
             <button type="button" disabled={saving} className={styles.finishAction} onClick={() => { setCapturePhase(nextStep.phase); onCaptureViewChange(nextStep.view); }}>
               Next row
             </button>
           )}
-          {onFinish && <button type="button" disabled={saving} onClick={() => { if (captureBusyRef.current) return; stopCamera(); clearPreview(); onFinish(); }} className={styles.finishAction}>Finish &amp; generate</button>}
+          {onFinish && <button type="button" disabled={saving} onClick={finish} className={styles.finishAction}>Finish &amp; generate</button>}
         </div>}
         <footer className={styles.controls} data-review={Boolean(preview)}>
           {preview ? <>
@@ -432,7 +496,7 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
             <button type="button" onClick={() => void acceptPhoto()} disabled={saving} className={styles.acceptAction}>{saving ? <LoaderCircle className="animate-spin" size={24} /> : <Check size={24} />}<span>{saving ? "Saving…" : replacement ? "Replace photo" : "Use & next"}</span></button>
           </> : <>
             <button type="button" disabled={saving} onClick={() => setPanel("options")} aria-haspopup="dialog" aria-expanded={panel === "options"} aria-controls="phone-camera-panel" className={styles.secondaryAction}><MoreHorizontal size={24} /><span>Options</span></button>
-            <button type="button" onClick={() => void capture()} disabled={starting || saving || !cameraReady} aria-label="Capture photo" className={styles.shutter}>{saving ? <LoaderCircle className="animate-spin" size={28} /> : <Camera size={28} />}<span className="sr-only">Capture</span></button>
+            <button type="button" onClick={() => void capture(Date.now())} disabled={starting || saving || !cameraReady} aria-label="Capture photo" className={styles.shutter} data-ready={angleReady && !completedRowMessage}>{saving ? <LoaderCircle className="animate-spin" size={28} /> : <Camera size={28} />}<span className="sr-only">Capture</span></button>
             {devices.length > 1 && <button type="button" onClick={() => void switchCamera()} disabled={starting || saving} aria-label="Switch camera" className={styles.secondaryAction}><SwitchCamera size={24} /><span>Flip</span></button>}
           </>}
         </footer>
@@ -448,7 +512,7 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
             <div className={styles.panelBody}>
               {panel === "guide" ? <>
                 {!replacement && <div>
-                  <p className={styles.stepLabel}>Step {stepIndex + 1} of {CAPTURE_STEPS.length} · {rowCount}/{currentStep.target} in this row · {savedCount} saved ({RECOMMENDED_CAPTURE_IMAGES} recommended)</p>
+                  <p className={styles.stepLabel}>Step {stepIndex + 1} of {CAPTURE_STEPS.length} · {rowCount} saved in this row ({currentStep.target} suggested) · {RECOMMENDED_CAPTURE_IMAGES} for the full guide</p>
                   <div className={styles.captureTrack} aria-hidden="true">{CAPTURE_STEPS.map((step, index) => <span key={step.id} data-active={index === stepIndex} data-done={(captureProgress[step.id] ?? 0) >= step.target} />)}</div>
                 </div>}
                 {onCaptureViewChange && <div className={styles.viewChoices} role="group" aria-label="Photo type">
@@ -460,10 +524,11 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
                   ))}
                 </div>}
                 {nextStep && onCaptureViewChange && <button type="button" className={styles.optionAction} onClick={() => { setCapturePhase(nextStep.phase); onCaptureViewChange(nextStep.view); setPanel(null); }}>Next row · {nextStep.label}<ArrowRight size={16} /></button>}
-                <button type="button" className={styles.optionAction} aria-pressed={motionEnabled} onClick={() => { if (motionEnabled) { setMotionEnabled(false); setMotionError(""); } else void enableMotionGuide(); }}><Compass size={18} />Angle guide</button>
+                <button type="button" className={styles.optionAction} aria-pressed={motionEnabled} onClick={toggleMotion}><Compass size={18} />Angle guide</button>
                 {motionError && <p role="status" className="text-amber-200">{motionError}</p>}
                 {(canCompare || replacement) && <button type="button" className={styles.optionAction} aria-pressed={showOverlap} onClick={() => setShowOverlap(!showOverlap)}>{replacement ? "Original photo overlay" : "Previous photo overlay"}</button>}
                 <p className={styles.panelTip}>{replacement ? "Return to the original lens position and match the photo before choosing Replace photo." : CAPTURE_GUIDE[captureView].direction}</p>
+                {!replacement && <p className={styles.panelTip}>Enable Angle guide and turn right around the lens. Center the dot and pause until the shutter turns green. The amber mark shows the next direction. Green marks show saved directions. Check that neighboring photos share visible detail.</p>}
                 {!replacement && <p className={styles.panelTip}>{savedCount < MIN_CAPTURE_IMAGES ? `Save at least ${MIN_CAPTURE_IMAGES} photos to start a tour. ` : ""}{turnStep != null && `Turn about ${turnStep}° between photos in this row. `}Check overlap visually and add a photo wherever you need more coverage.</p>}
                 {!isLandscape && <p className={styles.panelTip}>Rotate your phone to landscape for a wider photo.</p>}
               </> : <>

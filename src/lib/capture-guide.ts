@@ -82,13 +82,52 @@ export function capturePitchReady(view: CaptureView, pitch: number | null, phase
   return Math.abs(captureTargetPitch(view, phase) - pitch) <= 5;
 }
 
-export function captureAlignment(view: CaptureView, phase: CapturePhase, pitch: number | null, heading: number | null, previousHeading: number | null) {
+export type LensSample = { heading: number | null; pitch: number | null; time: number; absoluteHeading: boolean };
+
+// Compare lens directions on the sphere. Near a pole, a large change in
+// compass angle can correspond to almost no movement of the lens.
+export function steadyLens(samples: readonly LensSample[], pole: boolean) {
+  const last = samples.at(-1);
+  if (!last || last.time - samples[0].time < 300 || last.time - samples[0].time > 600) return false;
+  const rad = Math.PI / 180;
+  return samples.every((sample, index) => {
+    if (index && (sample.time <= samples[index - 1].time || sample.time - samples[index - 1].time > 250)) return false;
+    if (sample.pitch == null || last.pitch == null || sample.absoluteHeading !== last.absoluteHeading) return false;
+    if (sample.heading == null || last.heading == null) {
+      return pole && Math.abs(sample.pitch - last.pitch) <= 1.5;
+    }
+    const a = sample.pitch * rad, b = last.pitch * rad;
+    const dot = Math.sin(a) * Math.sin(b) + Math.cos(a) * Math.cos(b) * Math.cos((sample.heading - last.heading) * rad);
+    return dot >= Math.cos(1.5 * rad);
+  });
+}
+
+// Only compare shots taken with one continuous sensor reference. Anchor
+// each row to the same bearings so bridge photos share detail with walls.
+export function guidedRow(view: CaptureView, phase: CapturePhase, shots: readonly CaptureShotContext[]) {
+  const step = captureTurnStep(view, phase);
+  const anchor = shots.find(shot => shot.phase !== "pole" && shot.heading != null && Number.isFinite(shot.heading))?.heading;
+  if (!step || anchor == null) return null;
+  const count = Math.round(360 / step);
+  const reached = Array<boolean>(count).fill(false);
+  for (const shot of shots) {
+    if (shot.view !== view || shot.phase !== phase || shot.heading == null || !Number.isFinite(shot.heading)
+        || shot.pitch == null || Math.abs(shot.pitch - captureTargetPitch(view, phase)) > 10) continue;
+    const slot = Math.round(normalizeHeading(shot.heading - anchor) / step) % count;
+    if (Math.abs(shortestTurn(shot.heading, anchor + slot * step)) <= 10) reached[slot] = true;
+  }
+  const next = reached.indexOf(false);
+  return { reached, next, target: next < 0 ? null : normalizeHeading(anchor + next * step) };
+}
+
+export function captureAlignment(view: CaptureView, phase: CapturePhase, pitch: number | null, heading: number | null, previousHeading: number | null, fixedTarget?: number | null) {
   const targetPitch = captureTargetPitch(view, phase);
   const pitchError = pitch != null && Number.isFinite(pitch) && Math.abs(pitch) <= 90 ? targetPitch - pitch : null;
   const isPole = view !== "around" && phase === "pole";
   const validHeading = heading != null && Number.isFinite(heading);
   const turnStep = captureTurnStep(view, phase);
-  const targetHeading = turnStep != null && previousHeading != null && Number.isFinite(previousHeading) ? normalizeHeading(previousHeading + turnStep) : null;
+  const targetHeading = fixedTarget !== undefined ? fixedTarget
+    : turnStep != null && previousHeading != null && Number.isFinite(previousHeading) ? normalizeHeading(previousHeading + turnStep) : null;
   const turn = validHeading && targetHeading != null ? shortestTurn(heading, targetHeading) : null;
   const pitchReady = capturePitchReady(view, pitch, phase);
   const ready = pitchReady && (isPole || validHeading) && (targetHeading == null || (turn != null && Math.abs(turn) <= CAPTURE_TURN_TOLERANCE));

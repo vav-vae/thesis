@@ -1,6 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cachedPromise, mapWithConcurrency } from '../src/lib/promise-cache.ts';
+import { cachedPromise, createUploadQueue, mapWithConcurrency } from '../src/lib/promise-cache.ts';
+
+test('finish reuses the active live upload and cancels queued work', async () => {
+  const queue = createUploadQueue();
+  const cache = new Map<number, Promise<string>>();
+  const started: number[] = [];
+  const gate = Promise.withResolvers<string>();
+  const upload = (i: number) => cachedPromise(cache, i, () => {
+    started.push(i);
+    return gate.promise;
+  });
+  for (const i of [0, 1, 2]) queue.enqueue(async () => { await upload(i); }, assert.fail);
+  await Promise.resolve();
+  assert.deepEqual(started, [0]);
+  queue.close();
+  const finishing = upload(0);
+  gate.resolve('url');
+  assert.equal(await finishing, 'url');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(started, [0]);
+});
+
+test('a failed background upload does not stop subsequent captures', async () => {
+  const queue = createUploadQueue();
+  const done = Promise.withResolvers<void>();
+  let failures = 0;
+  queue.enqueue(async () => { throw new Error('offline'); }, () => { failures++; });
+  queue.enqueue(async () => { done.resolve(); }, assert.fail);
+  await done.promise;
+  assert.equal(failures, 1);
+});
 
 test('rechecking a photo set shares pending and successful uploads', async () => {
   const cache = new Map<object, Promise<string>>();

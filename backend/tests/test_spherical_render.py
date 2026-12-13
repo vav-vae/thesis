@@ -43,7 +43,7 @@ class SphericalRenderTests(unittest.TestCase):
         np.testing.assert_array_equal(result[127], result[128])
         self.assertEqual(int(result[128, 200, 0]), 110)
         self.assertGreaterEqual(int(result[128, 250, 0]), 225)
-        self.assertLess(int(result[128, 255, 0]), 155)
+        self.assertEqual(int(result[128, 255, 0]), 110)
 
     def test_uniform_ceiling_does_not_acquire_black_padding_halos(self):
         camera = cv2.detail.CameraParams()

@@ -10,7 +10,7 @@ from backend.services.panorama_service import (
     StitchingError, _detector_and_norm, analyze_image_sequence, reconstruct_hybrid_panorama,
 )
 from backend.services.spherical import (
-    _alignment_quality, _bundle_adjustment_matches, _refine_cameras, _rotation_condition,
+    _alignment_quality, _bundle_adjustment_matches, _polish_alignment, _refine_cameras, _rotation_condition,
     prepare_spherical_matches, reconstruct_sphere, spherical_coverage,
 )
 
@@ -45,6 +45,23 @@ def camera_sweep(include_poles=False, *, poses=None, width=960, height=720):
 
 
 class SphericalTests(unittest.TestCase):
+    def test_polish_reduces_rotation_noise_and_preserves_original_on_failure(self):
+        cv2.setRNGSeed(42)
+        prepared = prepare_spherical_matches(camera_sweep(), *_detector_and_norm('sift'))
+        cameras, _ = _refine_cameras(prepared)
+        for index, camera in enumerate(cameras):
+            offset = cv2.Rodrigues(np.array([0., .005 * (-1) ** index, 0.]))[0]
+            camera.R = (camera.R @ offset).astype(np.float32)
+        original = _alignment_quality(prepared, cameras)
+        self.assertTrue(original['valid'])
+        fitted, report = _polish_alignment(prepared, cameras, original)
+        self.assertTrue(report['rotation_refined'])
+        self.assertLess(report['median_reprojection_error_px'], original['median_reprojection_error_px'])
+        self.assertEqual(len(fitted), len(cameras))
+        self.assertGreaterEqual(report['aligned_pairs'], original['aligned_pairs'])
+        with patch('backend.services.spherical._refine_ray_rotations', side_effect=np.linalg.LinAlgError):
+            self.assertIs(_polish_alignment(prepared, cameras, original)[0], cameras)
+
     def test_low_contrast_ceiling_views_remain_connected_to_the_room(self):
         images = camera_sweep(include_poles=True)
         # Preserve actual image detail while reducing its contrast, as on a

@@ -10,6 +10,25 @@ from backend.tests.test_spherical import camera_sweep
 
 
 class MatchingEfficiencyTests(unittest.TestCase):
+    def test_parallel_search_preserves_serial_matches_and_order(self):
+        images = camera_sweep(include_poles=True, width=480, height=360)
+        views = ['around'] * 6 + ['bottom'] * 3 + ['top'] * 3
+        def run(workers):
+            cv2.setRNGSeed(42)
+            with patch('backend.services.spherical.os.cpu_count', return_value=workers):
+                return prepare_spherical_matches(images, *_detector_and_norm('sift'), capture_views=views)
+        serial, parallel = run(1), run(4)
+        self.assertEqual(parallel.matching_stats['matching_workers'], 4)
+        self.assertEqual(parallel.matching_stats['full_pairs_checked'], 66)
+        self.assertTrue(serial.reports)
+        self.assertEqual(serial.components, parallel.components)
+        def geometry(result):
+            return [{k: v for k, v in pair.items() if k != 'processing_ms'} for pair in result.reports]
+        self.assertEqual(geometry(serial), geometry(parallel))
+        for pair in serial.reports:
+            index = pair['from_index'] * len(images) + pair['to_index']
+            np.testing.assert_array_equal(serial.pairwise[index].H, parallel.pairwise[index].H)
+
     def test_opposing_caps_keep_the_same_verified_alignment_edges(self):
         poses = [(i * 360 / 14, 0) for i in range(14)]
         poses += [(i * 360 / 14, pitch) for pitch in (-60, 60) for i in range(14)]
