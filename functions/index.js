@@ -4,6 +4,7 @@ const { setGlobalOptions } = require("firebase-functions/v2");
 const admin = require("firebase-admin");
 const { FieldValue, getFirestore } = require("firebase-admin/firestore");
 
+const { negotiationEvent } = require("./producer-core");
 admin.initializeApp();
 setGlobalOptions({ region: "asia-southeast1", maxInstances: 3, memory: "256MiB", timeoutSeconds: 60 });
 const db = getFirestore();
@@ -13,6 +14,7 @@ const GENERIC = {
   "viewing-approved": ["Viewing approved", "Your LiBot viewing update is ready.", "schedule"],
   "viewing-declined": ["Viewing update", "Your LiBot viewing update is ready.", "schedule"],
   "viewing-rescheduled": ["Viewing rescheduled", "Your LiBot viewing update is ready.", "schedule"],
+  "negotiation-started": ["New conversation", "Open LiBot to view your negotiation.", "negotiation"],
   "negotiation-update": ["Negotiation update", "Your LiBot negotiation has an update.", "negotiation"],
   "broker-verification": ["Verification update", "Your LiBot verification status has changed.", "schedule"],
 };
@@ -24,16 +26,17 @@ function eventId(type, sourceId, recipientId, version) {
 async function enqueue(type, sourceId, recipientId, target, version) {
   const [title, body, targetType] = GENERIC[type];
   const subscriptions = await db.collection("users").doc(recipientId).collection("pushSubscriptions").where("enabled", "==", true).get();
-  const batch = db.batch();
-  subscriptions.forEach((subscription) => {
+  await Promise.all(subscriptions.docs.map(async (subscription) => {
     const id = eventId(type, sourceId, `${recipientId}:${subscription.id}`, version);
-    batch.set(db.collection(QUEUE).doc(id), {
+    await db.collection(QUEUE).doc(id).create({
       payload: { type, targetType, target, userId: recipientId, subscriptionId: subscription.id },
       preview: { title, body }, status: "pending", attempts: 0,
       createdAt: FieldValue.serverTimestamp(), nextAttemptAt: FieldValue.serverTimestamp(),
-    }, { merge: false });
-  });
-  await batch.commit();
+    }).catch((error) => {
+      // A retried event must not reset an already delivered job.
+      if (error.code !== 6) throw error;
+    });
+  }));
 }
 
 exports.viewingScheduleChanged = onDocumentWritten("viewingSchedules/{scheduleId}", async (event) => {
@@ -51,10 +54,9 @@ exports.viewingScheduleChanged = onDocumentWritten("viewingSchedules/{scheduleId
 exports.negotiationChanged = onDocumentWritten("negotiations/{negotiationId}", async (event) => {
   const before = event.data.before.exists ? event.data.before.data() : null;
   const after = event.data.after.exists ? event.data.after.data() : null;
-  if (!after || JSON.stringify(before && before.messages) === JSON.stringify(after.messages)) return;
-  const latestSenderId = Array.isArray(after.messages) ? after.messages.at(-1)?.senderId : null;
-  const recipient = latestSenderId === after.buyerId ? after.brokerId : latestSenderId === after.brokerId ? after.buyerId : null;
-  if (recipient) await enqueue("negotiation-update", event.params.negotiationId, recipient, after.buyerId === recipient ? "/buyer/negotiations" : "/broker/negotiations", after.updatedAt || Date.now());
+  const id = event.params.negotiationId;
+  const alert = negotiationEvent(before, after, id);
+  if (alert) await enqueue(alert.type, id, alert.recipientId, alert.target, event.id);
 });
 
 exports.brokerVerificationChanged = onDocumentWritten("users/{userId}", async (event) => {

@@ -36,6 +36,7 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const target = event.notification.data && event.notification.data.target;
-  const allowed = /^\/(buyer|broker)\/(properties|negotiations|calendar)(\/[^/?#]+)?$/.test(target || "") ? target : "/login";
+  const chat = /^\/(buyer|broker)\/negotiations\?chat=[A-Za-z0-9_.!~*'()%-]+$/.test(target || "");
+  const allowed = chat || /^\/(buyer|broker)\/(properties|negotiations|calendar)(\/[^/?#]+)?$/.test(target || "") ? target : "/login";
   event.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => { const existing = windows.find((client) => "focus" in client); return existing ? existing.navigate(allowed).then((client) => client.focus()) : clients.openWindow(allowed); }));
 });

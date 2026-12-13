@@ -167,7 +167,7 @@ class WebPushSender:
 
 
 ALLOWED_TARGETS = {"property", "negotiation", "schedule"}
-GENERIC_MESSAGES = {"new-viewing-request": ("New viewing request", "Open LiBot to review a viewing request."), "viewing-approved": ("Viewing approved", "Your LiBot viewing update is ready."), "viewing-declined": ("Viewing update", "Your LiBot viewing update is ready."), "viewing-rescheduled": ("Viewing rescheduled", "Your LiBot viewing update is ready."), "negotiation-update": ("Negotiation update", "Your LiBot negotiation has an update."), "broker-verification": ("Verification update", "Your LiBot verification status has changed."), "property-match": ("New property match", "A property matching your preferences is available.")}
+GENERIC_MESSAGES = {"new-viewing-request": ("New viewing request", "Open LiBot to review a viewing request."), "viewing-approved": ("Viewing approved", "Your LiBot viewing update is ready."), "viewing-declined": ("Viewing update", "Your LiBot viewing update is ready."), "viewing-rescheduled": ("Viewing rescheduled", "Your LiBot viewing update is ready."), "negotiation-started": ("New conversation", "Open LiBot to view your negotiation."), "negotiation-update": ("Negotiation update", "Your LiBot negotiation has an update."), "broker-verification": ("Verification update", "Your LiBot verification status has changed."), "property-match": ("New property match", "A property matching your preferences is available.")}
 
 
 class NotificationWorker:

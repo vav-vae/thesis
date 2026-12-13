@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { onAuthStateChanged } from "firebase/auth";
 import { collection, doc, limit, onSnapshot, orderBy, query, Timestamp, where } from "firebase/firestore";
-import { Bell, CalendarDays, CheckCheck, Flag, Home, ShieldCheck, Trash2 } from "lucide-react";
+import { Bell, MessageCircle, CalendarDays, CheckCheck, Flag, Home, ShieldCheck, Trash2 } from "lucide-react";
 import { auth, db } from "@/lib/firebase";
 
 type Audience = "buyer" | "broker";
@@ -23,7 +23,7 @@ type NotificationItem = {
   detail: string;
   href: string;
   createdAt?: PropertyRecord["createdAt"];
-  kind: "property" | "verification" | "report" | "schedule";
+  kind: "property" | "verification" | "report" | "schedule" | "chat";
 };
 
 type ReportRecord = {
@@ -77,6 +77,7 @@ export default function NotificationCenter({ audience }: { audience: Audience })
   const [properties, setProperties] = useState<PropertyRecord[]>([]);
   const [verificationStatus, setVerificationStatus] = useState("");
   const [reports, setReports] = useState<ReportRecord[]>([]);
+  const [chats, setChats] = useState<NotificationItem[]>([]);
   const [schedules, setSchedules] = useState<ScheduleRecord[]>([]);
   const [preferences, setPreferences] = useState({ listings: true, verification: true });
   const [readIds, setReadIds] = useState<string[]>([]);
@@ -86,6 +87,7 @@ export default function NotificationCenter({ audience }: { audience: Audience })
   useEffect(() => onAuthStateChanged(auth, (user) => {
     const uid = user?.uid ?? "";
     setUserId(uid);
+    setChats([]);
     if (!uid) {
       setReadIds([]);
       setRemovedIds([]);
@@ -123,6 +125,22 @@ export default function NotificationCenter({ audience }: { audience: Audience })
       setReports(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as ReportRecord)));
     }, (error) => console.error("Unable to load report notifications:", error));
     const scheduleField = audience === "broker" ? "brokerId" : "buyerId";
+    const unsubscribeChats = onSnapshot(query(collection(db, "negotiations"), where(scheduleField, "==", userId)), (snapshot) => {
+      setChats(snapshot.docs.flatMap<NotificationItem>((item) => {
+        const chat = item.data();
+        const last = Array.isArray(chat.messages) && chat.messages.at(-1);
+        const sender = audience === "broker" ? chat.buyerId : chat.brokerId;
+        if (!sender || sender === userId || last?.senderId !== sender || chat.archivedBy?.includes(userId)) return [];
+        return [{
+          id: "chat:" + item.id + ":" + (last.id ?? chat.messages.length),
+          title: chat.messages.length === 1 ? "New conversation" : "New message",
+          detail: chat.propertyTitle || "Negotiation",
+          href: "/" + audience + "/negotiations?chat=" + encodeURIComponent(item.id),
+          createdAt: last.createdAt ?? chat.updatedAt,
+          kind: "chat",
+        }];
+      }));
+    }, () => setChats([]));
     const unsubscribeSchedules = onSnapshot(query(collection(db, "viewingSchedules"), where(scheduleField, "==", userId), limit(24)), (snapshot) => {
       setSchedules(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as ScheduleRecord)));
     }, (error) => console.error("Unable to load schedule notifications:", error));
@@ -131,6 +149,7 @@ export default function NotificationCenter({ audience }: { audience: Audience })
       unsubscribeProperties();
       unsubscribeProfile();
       unsubscribeReports();
+      unsubscribeChats();
       unsubscribeSchedules();
     };
   }, [audience, userId]);
@@ -197,10 +216,10 @@ export default function NotificationCenter({ audience }: { audience: Audience })
       return items;
     });
 
-    return [...scheduleItems, ...reportItems, ...verificationItem, ...propertyItems]
+    return [...chats, ...scheduleItems, ...reportItems, ...verificationItem, ...propertyItems]
       .sort((a, b) => (asDate(b.createdAt)?.getTime() ?? Number.MAX_SAFE_INTEGER) - (asDate(a.createdAt)?.getTime() ?? Number.MAX_SAFE_INTEGER))
       .slice(0, 12);
-  }, [audience, notificationOpenedAt, preferences, properties, reports, schedules, userId, verificationStatus]);
+  }, [audience, chats, notificationOpenedAt, preferences, properties, reports, schedules, userId, verificationStatus]);
 
   const visibleNotifications = notifications.filter((notification) => !removedIds.includes(notification.id));
   const unreadCount = visibleNotifications.filter((notification) => !readIds.includes(notification.id)).length;
@@ -237,7 +256,7 @@ export default function NotificationCenter({ audience }: { audience: Audience })
       <div className="max-h-[28rem] overflow-y-auto">
         {visibleNotifications.map((notification) => {
           const unread = !readIds.includes(notification.id);
-          const Icon = notification.kind === "verification" ? ShieldCheck : notification.kind === "report" ? Flag : notification.kind === "schedule" ? CalendarDays : Home;
+          const Icon = notification.kind === "chat" ? MessageCircle : notification.kind === "verification" ? ShieldCheck : notification.kind === "report" ? Flag : notification.kind === "schedule" ? CalendarDays : Home;
           return <div key={notification.id} className={`flex items-start gap-2 border-b border-slate-100 px-5 py-3 ${unread ? "bg-blue-50/40" : "bg-white"}`}>
             <button onClick={() => openNotification(notification)} className="flex min-w-0 flex-1 gap-3 py-1 text-left transition hover:opacity-80">
               <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${notification.kind === "verification" ? "bg-amber-100 text-amber-700" : notification.kind === "report" ? "bg-red-100 text-red-700" : notification.kind === "schedule" ? "bg-emerald-100 text-emerald-700" : "bg-blue-100 text-blue-700"}`}><Icon size={16} /></span>

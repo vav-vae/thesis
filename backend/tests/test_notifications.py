@@ -13,6 +13,19 @@ class FakeQueue:
 
 
 class NotificationTests(unittest.TestCase):
+    def test_new_chat_push_uses_private_preview_and_exact_target(self):
+        import json
+        repository, queue, sender = AsyncMock(), FakeQueue(), AsyncMock()
+        repository.get.return_value = {"endpoint": "https://push.example"}
+        worker = NotificationWorker(repository, queue, sender)
+        target = "/broker/negotiations?chat=u_house"
+        payload = {"type": "negotiation-started", "targetType": "negotiation", "userId": "b",
+                   "subscriptionId": "s1", "target": target, "text": "private", "offer": 123}
+        asyncio.run(worker.process({"id": "job", "payload": payload}, "worker"))
+        self.assertEqual(json.loads(sender.send.await_args.args[1]), {
+            "title": "New conversation", "body": "Open LiBot to view your negotiation.", "target": target})
+        self.assertEqual(queue.calls[0][0], "complete")
+
     def test_subscription_rejects_non_https(self):
         with self.assertRaises(ValueError):
             PushSubscriptionRequest(endpoint="http://example.com/" + "x" * 20, keys={"p256dh": "x" * 20, "auth": "x" * 8})

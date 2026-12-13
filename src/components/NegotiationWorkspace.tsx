@@ -7,6 +7,7 @@ import { arrayUnion, collection, doc, getDoc, onSnapshot, query, Timestamp, upda
 import { Archive, ArrowDown, CalendarDays, Check, ChevronLeft, ClipboardCheck, MessageCircle, Home, Mail, MapPin, Phone, Search, Send, UserRound, X } from "lucide-react";
 import { auth, db } from "@/lib/firebase";
 import { isRemoteImageUrl } from "@/lib/cloudinary";
+import PushNotificationSettings from "./PushNotificationSettings";
 import ReportButton from "@/components/ReportButton";
 import styles from "./NegotiationWorkspace.module.css";
 
@@ -72,13 +73,18 @@ export default function NegotiationWorkspace({ role }: { role: Role }) {
       collection(db, "negotiations"),
       where(role === "buyer" ? "buyerId" : "brokerId", "==", userId),
     );
+    let requested = new URLSearchParams(window.location.search).get("chat");
     return onSnapshot(participantQuery, (snapshot) => {
       const records = snapshot.docs
         .map((item) => ({ id: item.id, ...item.data() } as Negotiation))
         .filter((item) => !item.archivedBy?.includes(userId))
         .sort((a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0));
       setItems(records);
-      setSelectedId((current) => current && records.some((item) => item.id === current) ? current : records[0]?.id ?? "");
+      if (requested && records.some(item => item.id === requested)) {
+        setSelectedId(requested);
+        setMobileChatOpen(true);
+        requested = null;
+      } else setSelectedId((current) => current && records.some((item) => item.id === current) ? current : records[0]?.id ?? "");
       setLoading(false);
     }, (snapshotError) => {
       console.error("Unable to load negotiations:", snapshotError);
@@ -114,6 +120,30 @@ export default function NegotiationWorkspace({ role }: { role: Role }) {
   }, [items, profilePictures, role]);
 
   const selected = useMemo(() => items.find((item) => item.id === selectedId) ?? null, [items, selectedId]);
+  useEffect(() => {
+    const latest = selected?.messages?.at(-1);
+    if (!userId || !selected || !latest || latest.senderId === userId) return;
+    const desktop = window.matchMedia("(min-width: 801px)");
+    const markRead = () => {
+      if (document.hidden || (!desktop.matches && !mobileChatOpen)) return;
+      const key = `${role}-notifications-read:${userId}`;
+      const id = `chat:${selected.id}:${latest.id ?? selected.messages?.length}`;
+      try {
+        const ids = JSON.parse(localStorage.getItem(key) ?? "[]");
+        if (Array.isArray(ids) && !ids.includes(id)) localStorage.setItem(key, JSON.stringify([...ids, id]));
+      } catch {
+        // Browsers may block local storage in private sessions.
+      }
+    };
+    markRead();
+    document.addEventListener("visibilitychange", markRead);
+    desktop.addEventListener("change", markRead);
+    return () => {
+      document.removeEventListener("visibilitychange", markRead);
+      desktop.removeEventListener("change", markRead);
+    };
+  }, [mobileChatOpen, role, selected, userId]);
+
   const filteredItems = useMemo(() => {
     const term = search.trim().toLowerCase();
     return items.filter((item) => !term || `${item.propertyTitle ?? ""} ${item.buyerName ?? ""} ${item.brokerName ?? ""}`.toLowerCase().includes(term));
@@ -235,7 +265,10 @@ export default function NegotiationWorkspace({ role }: { role: Role }) {
       <div className={styles.layout} data-open={mobileChatOpen && !!selected}>
         <aside className={styles.inbox} aria-label="Conversations">
           <div className="px-4 pb-3 pt-5">
-            <h1 className="text-2xl font-bold tracking-tight">Chats</h1>
+            <div className="flex items-center justify-between">
+              <h1 className="text-2xl font-bold tracking-tight">Chats</h1>
+              {userId && <PushNotificationSettings compact />}
+            </div>
             <label className={styles.search}>
               <Search size={17} aria-hidden />
               <input type="search" aria-label="Search negotiations" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search chats" />
