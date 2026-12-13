@@ -758,7 +758,37 @@ def _exposure_lookup(gain, *, rounded=False):
     return values.astype(np.uint8)
 
 
-def _seam_ownership(working, cameras, rotations, width=512, height=256, on_progress=None, *, polar_limit=None, find_seams=True, source_order=None):
+def _balance_overlaps(sources, masks, gains):
+    """Refine brightness from matched midtones without changing white balance."""
+    samples = []
+    for image, mask, gain in zip(sources, masks, gains):
+        patch = cv2.LUT(image[::4, ::4], _exposure_lookup(gain, rounded=True))
+        gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY)
+        valid = (mask[::4, ::4] != 0) & (gray > 35) & (gray < 225)
+        samples.append((np.log(np.maximum(gray, 1).astype(np.float32)), valid))
+    system = np.eye(len(samples)) * .35
+    rhs = np.zeros(len(samples))
+    for i, (a, va) in enumerate(samples):
+        for j, (b, vb) in enumerate(samples[:i]):
+            overlap = va & vb
+            count = np.count_nonzero(overlap)
+            if count < 100:
+                continue
+            delta = b[overlap] - a[overlap]
+            shift = np.median(delta)
+            if abs(shift) > .25 or np.median(np.abs(delta - shift)) > .09:
+                continue
+            weight = min(1., count / 500)
+            system[i, i] += weight
+            system[j, j] += weight
+            system[i, j] = system[j, i] = -weight
+            rhs[i] += weight * shift
+            rhs[j] -= weight * shift
+    scale = np.exp(np.clip(np.linalg.solve(system, rhs), -.09, .09))
+    return np.clip(gains * scale[:, None], .5, 2.).astype(np.float32)
+
+
+def _seam_ownership(working, cameras, rotations, width=512, height=256, on_progress=None, *, polar_limit=None, find_seams=True, source_order=None, capture_views=None):
     """Find content-aware seams on a small spherical preview, one source/pixel.
 
     Compare each projected source with the current mosaic.
@@ -802,6 +832,21 @@ def _seam_ownership(working, cameras, rotations, width=512, height=256, on_progr
             fallbacks += 1
     if not find_seams:
         return owner, fallbacks, gains
+    if capture_views and capture_views.count('around') >= 4 and 'bottom' in capture_views:
+        gains = _balance_overlaps(sources, source_masks, gains)
+        # Let level cameras compete directly across the middle of the wall.
+        # Keep overlap at the edge so graph cuts can choose a natural boundary.
+        margin = max(1, round(height * .025))
+        core = np.zeros_like(source_masks[0])
+        for view, mask in zip(capture_views, source_masks):
+            if view == 'around':
+                cv2.bitwise_or(core, mask, dst=core)
+        padded = cv2.copyMakeBorder(core, 0, 0, margin, margin, cv2.BORDER_WRAP)
+        interior = cv2.erode(padded, np.ones((2 * margin + 1,) * 2, np.uint8))[:, margin:-margin]
+        protected = (interior > 0) & (np.abs(polar - np.pi / 2) < np.deg2rad(20))
+        for view, mask in zip(capture_views, source_masks):
+            if view != 'around':
+                mask[protected] = 0
     # Gradient weighting can make a cut through a textured foreground object
     # cheap even when the two projections show different parts of it.
     seam_cost = 'COST_COLOR_GRAD' if source_order is None else 'COST_COLOR'
@@ -926,7 +971,7 @@ def _blend_source_seams(working, cameras, rotations, owner, evidence, gains, fal
         padded = cv2.copyMakeBorder(delta, 0, 0, 4, 4, cv2.BORDER_WRAP)
         smooth_delta = cv2.GaussianBlur(cv2.medianBlur(padded, 5), (5, 5), 0)[core, 4:-4]
         detail_difference = np.max(np.abs(delta[core] - smooth_delta), axis=2)
-        detail_weight = np.clip((detail_difference.astype(np.float32) - 12) / 24, 0, 1)
+        detail_weight = np.clip((detail_difference.astype(np.float32) - 6) / 18, 0, 1)
         colors = np.clip(
             blended[top:bottom] + (smooth_delta - delta[core]) * detail_weight[..., None],
             0, 255,
@@ -950,7 +995,7 @@ def _render_spherical_photos(working, cameras, rotations, width=4096, height=204
             source_order = sorted(range(len(working)), key=lambda index: (capture_views[index] == 'around', -index))
         owner, seam_fallbacks, exposure_gains = _seam_ownership(
             working, cameras, rotations, seam_width, seam_height, on_progress=on_progress,
-            polar_limit=polar_limit, find_seams=seam_mode == "graphcut", source_order=source_order,
+            polar_limit=polar_limit, find_seams=seam_mode == "graphcut", source_order=source_order, capture_views=capture_views if source_order else None,
         )
         owner = cv2.resize(owner, (width, height), interpolation=cv2.INTER_NEAREST)
         chosen_valid = np.zeros((height, width), bool)
@@ -1025,7 +1070,7 @@ def _render_spherical_photos(working, cameras, rotations, width=4096, height=204
                         continue
                     crop_x, crop_y, crop_width, crop_height = cv2.boundingRect(update.view(np.uint8))
                     crop = np.s_[crop_y:crop_y + crop_height, crop_x:crop_x + crop_width]
-                    warped = cv2.remap(image, map_x[crop], map_y[crop], cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+                    warped = cv2.remap(image, map_x[crop], map_y[crop], cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
                     np.copyto(fallback[region][crop], cv2.LUT(warped, exposure), where=update[crop][..., None])
                     fallback_owner[region][update] = image_index
                     chosen_here |= selected

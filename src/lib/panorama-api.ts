@@ -37,7 +37,7 @@ export type AiGeneratedRegion = {
   normalized_bounds: { x: number; y: number; width: number; height: number };
   pixel_count: number;
   canvas_ratio: number;
-  source: "ai_placeholder" | "missing";
+  source: "ai_placeholder" | "floor_repair" | "missing";
 };
 
 export type HybridMetadata = {

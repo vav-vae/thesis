@@ -9,6 +9,7 @@ from typing import Callable, Literal, Sequence
 import cv2
 import numpy as np
 
+from .nadir import repair_nadir
 from .spherical import SphericalMatches, prepare_spherical_matches, subset_spherical_matches
 
 Algorithm = Literal["orb", "sift"]
@@ -428,7 +429,7 @@ def reconstruct_hybrid_panorama(
     *,
     on_progress: Callable[[str], None] | None = None,
 ) -> tuple[np.ndarray, np.ndarray, dict]:
-    """Reconstruct from real matches first, then complete only pixels without evidence."""
+    """Reconstruct the scene and disclose any gap fill or guided floor repair."""
     if len(images) < 6:
         raise StitchingError("Guided hybrid reconstruction requires at least 6 landscape images.")
     if capture_views is not None and (len(capture_views) != len(images) or any(view not in {"around", "top", "bottom"} for view in capture_views)):
@@ -480,8 +481,22 @@ def reconstruct_hybrid_panorama(
             "filled_ratio": 0.0,
         }
 
+    floor_repaired = False
+    if fill_gaps and used_views and 'bottom' in used_views:
+        floor_mask = np.zeros_like(evidence_mask)
+        floor_repaired = repair_nadir(final, evidence_mask, floor_mask)
+        if floor_repaired:
+            cv2.bitwise_or(generated_mask, floor_mask, dst=generated_mask)
+            for region in describe_missing_regions(cv2.bitwise_not(floor_mask), minimum_area=1):
+                region.update(id=region["id"].replace("gap-", "floor-"), source="floor_repair")
+                completion["regions"].append(region)
+            completion["method"] = (completion["method"] + "+" if completion["used"] else "") + "tile_floor_repair"
+            completion["used"] = True
+            completion["filled_ratio"] = round(cv2.countNonZero(generated_mask) / generated_mask.size, 6)
     average_inlier = sum(item['inlier_ratio'] for item in pair_reports) / len(pair_reports)
     evidence_ratio = float(np.count_nonzero(evidence_mask)) / evidence_mask.size
+    if floor_repaired:
+        evidence_ratio -= cv2.countNonZero(floor_mask) / floor_mask.size
     confidence = max(0.0, min(1.0, average_inlier * 0.65 + evidence_ratio * 0.35))
     disclosure = (
         "Some missing regions were completed by an inpainting placeholder and may not represent exact property details. "
@@ -489,6 +504,12 @@ def reconstruct_hybrid_panorama(
         if completion["used"] else
         "This panorama is reconstructed from uploaded-image evidence; no completion was applied. Uncaptured areas remain blank."
     )
+    if floor_repaired:
+        disclosure = (
+            "Part of the tiled floor was reconstructed to hide a likely photographer and shadow. "
+            "The mask shows all reconstructed areas, including any gap filling. "
+            "These details are estimates. Check the preview before publishing."
+        )
     if excluded_indices:
         disclosure = f"Used {len(used_indices)} of {input_count} photos. Photos {', '.join(str(index + 1) for index in excluded_indices)} could not be aligned and were excluded; their areas are not claimed as captured. " + disclosure
     metadata = {
