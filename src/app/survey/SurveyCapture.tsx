@@ -134,7 +134,7 @@ function Study({ uid }: { uid: string }) {
             }
             batches.push({ start, body });
           }
-          setBusy(`Uploading photos ${upload.uploaded + 1}–${end} of ${shots.length}`);
+          setBusy(`Uploading photos ${upload.uploaded + 1}â€“${end} of ${shots.length}`);
           const results = await Promise.allSettled(batches.map(({ start, body }) =>
             request("photo" + query + "&index=" + start, "POST", body)));
           for (const result of results) {
@@ -165,9 +165,9 @@ function Study({ uid }: { uid: string }) {
         }
         if (status.state === "queued" && status.queue_position) {
           const seconds = Math.ceil(status.estimated_wait_seconds / 5) * 5;
-          setBusy(`Queue position ${status.queue_position} · About ${seconds} seconds until stitching starts`);
+          setBusy(`Queue position ${status.queue_position} Â· About ${seconds} seconds until stitching starts`);
         } else {
-          setBusy(status.attempt === 2 ? "Retrying photo alignment…" : "Stitching your room…");
+          setBusy(status.attempt === 2 ? "Retrying photo alignmentâ€¦" : "Stitching your roomâ€¦");
         }
         await new Promise(resolve => setTimeout(resolve, status.slots ? 400 : 5000));
       }
