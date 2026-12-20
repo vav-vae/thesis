@@ -136,10 +136,15 @@ def survey_routes(decode, capacity, max_pixels):
                 if not ok:
                     raise RuntimeError("Encoding failed")
                 session.preview = encoded.tobytes()
-                session.message = (
-                    "The preview includes estimated areas, which may include repaired flooring. Check these details carefully."
-                    if report["ai_completion_used"] else "This preview uses captured photos. Uncaptured areas may appear blank."
-                )
+                if "tile_floor_repair" in report.get("ai_completion_method", ""):
+                    session.message = (
+                        "Part of the floor was reconstructed to hide a likely photographer and shadow. "
+                        "Reconstructed details are estimates. Check the floor before rating the tour."
+                    )
+                elif report["ai_completion_used"]:
+                    session.message = "Some image gaps were filled. Check the preview for estimated details."
+                else:
+                    session.message = "This preview uses captured photos. Uncaptured areas may appear blank."
                 session.state = "ready"
         except (HTTPException, StitchingError) as exc:
             session.state = "failed"

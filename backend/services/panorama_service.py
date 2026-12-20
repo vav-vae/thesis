@@ -456,6 +456,9 @@ def reconstruct_hybrid_panorama(
     used_indices = analysis.get("used_image_indices", list(range(input_count)))
     excluded_indices = analysis.get("excluded_image_indices", [])
     used_views = [capture_views[index] for index in used_indices] if capture_views is not None else None
+    downward = None
+    if capture_views and capture_views[-1] == "bottom" and input_count - 1 in excluded_indices:
+        downward = images[-1]
     if excluded_indices:
         images = [images[index] for index in used_indices]
         prepared = subset_spherical_matches(prepared, used_indices)
@@ -484,19 +487,27 @@ def reconstruct_hybrid_panorama(
     floor_repaired = False
     if fill_gaps and used_views and 'bottom' in used_views:
         floor_mask = np.zeros_like(evidence_mask)
-        floor_repaired = repair_nadir(final, evidence_mask, floor_mask)
+        floor_repaired = repair_nadir(final, evidence_mask, floor_mask, downward=downward, filled=generated_mask)
         if floor_repaired:
+            # Classify overlapping gap and floor repairs once, and remove
+            # completed pixels from the list of unresolved holes.
+            remaining = cv2.bitwise_and(generated_mask, cv2.bitwise_not(floor_mask))
+            completion["regions"] = describe_missing_regions(cv2.bitwise_not(remaining), minimum_area=1)
+            for region in completion["regions"]:
+                region["source"] = "ai_placeholder"
             cv2.bitwise_or(generated_mask, floor_mask, dst=generated_mask)
+            completion["unresolved_regions"] = describe_missing_regions(
+                cv2.bitwise_or(evidence_mask, generated_mask), minimum_area=1)
             for region in describe_missing_regions(cv2.bitwise_not(floor_mask), minimum_area=1):
                 region.update(id=region["id"].replace("gap-", "floor-"), source="floor_repair")
                 completion["regions"].append(region)
-            completion["method"] = (completion["method"] + "+" if completion["used"] else "") + "tile_floor_repair"
+            completion["method"] = (completion["method"] + "+" if cv2.countNonZero(remaining) else "") + "tile_floor_repair"
             completion["used"] = True
             completion["filled_ratio"] = round(cv2.countNonZero(generated_mask) / generated_mask.size, 6)
     average_inlier = sum(item['inlier_ratio'] for item in pair_reports) / len(pair_reports)
     evidence_ratio = float(np.count_nonzero(evidence_mask)) / evidence_mask.size
     if floor_repaired:
-        evidence_ratio -= cv2.countNonZero(floor_mask) / floor_mask.size
+        evidence_ratio -= cv2.countNonZero(cv2.bitwise_and(floor_mask, evidence_mask)) / floor_mask.size
     confidence = max(0.0, min(1.0, average_inlier * 0.65 + evidence_ratio * 0.35))
     disclosure = (
         "Some missing regions were completed by an inpainting placeholder and may not represent exact property details. "

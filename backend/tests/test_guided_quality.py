@@ -49,6 +49,40 @@ class GuidedQualityTests(unittest.TestCase):
                 self.assertFalse(mask.any())
                 np.testing.assert_array_equal(image, initial)
 
+    def test_directly_below_never_samples_ceiling(self):
+        image = floor_scene()
+        image[0] = 255
+        mask = np.zeros(image.shape[:2], np.uint8)
+        self.assertTrue(repair_nadir(image, 255 - mask, mask))
+        self.assertTrue(np.all(image[0] == 255))
+
+    def test_already_disclosed_small_gap_does_not_block_floor(self):
+        image = floor_scene()
+        filled = np.zeros(image.shape[:2], np.uint8)
+        filled[-8:-6, :12] = 255
+        mask = np.zeros_like(filled)
+        self.assertTrue(repair_nadir(image, 255 - filled, mask, filled=filled))
+        self.assertTrue(np.all(mask[filled > 0] == 255))
+
+    def test_excluded_downward_photo_can_confirm_bounded_gap_only(self):
+        photo = np.full((120, 160, 3), 170, np.uint8)
+        for depth, obstruction, expected in [(95, False, False), (95, True, True), (155, True, False)]:
+            with self.subTest(depth=depth, obstruction=obstruction):
+                image = floor_scene()
+                mask = np.zeros(image.shape[:2], np.uint8)
+                evidence = 255 - mask
+                evidence[-depth:] = 0
+                image[-depth:] = 0
+                if obstruction:
+                    photo[82:, 30:130] = (30, 10, 110)
+                applied = repair_nadir(image, evidence, mask, downward=photo)
+                self.assertEqual(applied, expected)
+                if applied:
+                    self.assertTrue(np.all(mask[-depth:] == 255))
+                    self.assertGreater(image[-1].mean(), 130)
+                else:
+                    self.assertFalse(mask.any())
+
     def test_balance_midtones_but_ignore_clipping_and_disjoint_views(self):
         images = [np.full((128, 128, 3), v, np.uint8) for v in [150, 170, 255, 155]]
         masks = [np.full((128, 128), 255, np.uint8) for _ in images]
