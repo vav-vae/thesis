@@ -66,6 +66,7 @@ function Study({ uid }: { uid: string }) {
   const [view, setView] = useState<CaptureView>("around");
   const [camera, setCamera] = useState(false);
   const [consent, setConsent] = useState(false);
+  const [canRetry, setCanRetry] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -117,26 +118,36 @@ function Study({ uid }: { uid: string }) {
       const query = "?key=" + encodeURIComponent(upload.key);
       if (!upload.submitted) {
         while (upload.uploaded < shots.length) {
-          const batch = new FormData();
-          let end = upload.uploaded, bytes = 0;
-          while (end < shots.length && end - upload.uploaded < 8) {
-            const shot = shots[end];
-            if (bytes && bytes + shot.image.size > 3500000) break;
-            batch.append("photos", shot.image, "capture.jpg");
-            batch.append("views", shot.view);
-            bytes += shot.image.size;
-            end++;
+          const batches: { start: number; body: FormData }[] = [];
+          let end = upload.uploaded;
+          while (batches.length < 2 && end < shots.length) {
+            const body = new FormData();
+            const start = end;
+            let bytes = 0;
+            while (end < shots.length && end - start < 8) {
+              const shot = shots[end];
+              if (bytes && bytes + shot.image.size > 3500000) break;
+              body.append("photos", shot.image, "capture.jpg");
+              body.append("views", shot.view);
+              bytes += shot.image.size;
+              end++;
+            }
+            batches.push({ start, body });
           }
-          setBusy("Uploading photos " + (upload.uploaded + 1) + "â€“" + end + " of " + shots.length);
-          await request("photo" + query + "&index=" + upload.uploaded, "POST", batch);
+          setBusy(`Uploading photos ${upload.uploaded + 1}–${end} of ${shots.length}`);
+          const results = await Promise.allSettled(batches.map(({ start, body }) =>
+            request("photo" + query + "&index=" + start, "POST", body)));
+          for (const result of results) {
+            if (result.status === "rejected") throw result.reason;
+          }
           upload.uploaded = end;
         }
         await request("generate" + query + "&count=" + shots.length, "POST");
         upload.submitted = true;
         remember(uid, upload.key);
       }
-      for (;;) {
-        const status: Status = await (await request("status" + query)).json();
+      for (let poll = 0; ; poll++) {
+        const status: Status = await (await request("status" + query + (poll ? "&wait=true" : ""))).json();
         if (status.state === "failed" || status.state === "uploading") {
           session.current = null;
           remember(uid);
@@ -152,8 +163,13 @@ function Study({ uid }: { uid: string }) {
           setResume(null);
           return;
         }
-        setBusy(status.state === "queued" ? "Waiting for the tour processorâ€¦" : "Stitching your roomâ€¦");
-        await new Promise(resolve => setTimeout(resolve, 5000));
+        if (status.state === "queued" && status.queue_position) {
+          const seconds = Math.ceil(status.estimated_wait_seconds / 5) * 5;
+          setBusy(`Queue position ${status.queue_position} · About ${seconds} seconds until stitching starts`);
+        } else {
+          setBusy(status.attempt === 2 ? "Retrying photo alignment…" : "Stitching your room…");
+        }
+        await new Promise(resolve => setTimeout(resolve, status.slots ? 400 : 5000));
       }
     } catch (failure) {
       if (failure instanceof HttpResponseError && failure.status === 410) {
@@ -164,6 +180,7 @@ function Study({ uid }: { uid: string }) {
       if (!signal.aborted) setError(failure instanceof Error ? failure.message : "Please try again.");
     } finally {
       operation.current = null;
+      setCanRetry(Boolean(session.current));
       setBusy("");
     }
   }
@@ -183,6 +200,7 @@ function Study({ uid }: { uid: string }) {
     }
     remember(uid);
     session.current = null;
+    setCanRetry(false);
     setResume(null);
     setShots([]);
     setView("around");
@@ -204,7 +222,7 @@ function Study({ uid }: { uid: string }) {
       <p>Drag to find the door. Look up at the ceiling and down at the floor.</p>
       <p className="text-sm">{message}</p>
       <button className={secondary} onClick={clear}>Delete preview</button>
-    </section> : resume || session.current ? <section className={panel}>
+    </section> : resume || canRetry ? <section className={panel}>
       <p>{resume ? "Your last session may still be available." : "Your photos are still on this phone."}</p>
       <div className="flex flex-wrap gap-3">
         <button className={primary} onClick={generate}>{resume ? "Resume tour" : "Retry"}</button>

@@ -184,7 +184,7 @@ def prepare_spherical_matches(images, detector, norm, ratio_threshold, ransac_th
     search_params = {"checks": 32 if count > 40 else 64}
     deferred_pairs = []
     full_pairs_checked = previous_stats.get('full_pairs_checked', 0)
-    use_probe = not full_search and norm == cv2.NORM_L2 and count > 40 and capture_views is not None and len(capture_views) == count
+    use_probe = not full_search and norm == cv2.NORM_L2 and count >= 38 and capture_views is not None and len(capture_views) == count
     probe_ids = {}
     # Each row queries distinct destination indexes. Build indexes in
     # original order on this thread (OpenCV RNG), then join the row before

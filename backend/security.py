@@ -596,6 +596,20 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_headers)
 
 
+def worker_limit():
+    """Allow two independent renders only with explicit container headroom."""
+    try:
+        with open("/sys/fs/cgroup/cpu.max") as f:
+            quota, period = map(int, f.read().split())
+        with open("/sys/fs/cgroup/memory.max") as f:
+            memory = int(f.read())
+        if period > 0 and quota >= 4 * period and memory >= 6 * 1024**3:
+            return 2
+    except (OSError, ValueError):
+        pass
+    return 1
+
+
 def security_settings() -> dict[str, Any]:
     production = bool(os.getenv("VERCEL")) or os.getenv("ENVIRONMENT", "").lower() in {
         "production",
@@ -620,7 +634,7 @@ def security_settings() -> dict[str, Any]:
         "max_request_bytes": _positive_int(
             "PANORAMA_MAX_REQUEST_BYTES", 126 * 1024 * 1024
         ),
-        "max_concurrent_jobs": _positive_int("PANORAMA_MAX_CONCURRENT_JOBS", 1),
+        "max_concurrent_jobs": _positive_int("PANORAMA_MAX_CONCURRENT_JOBS", worker_limit()),
         "max_upload_seconds": _positive_int("PANORAMA_MAX_UPLOAD_SECONDS", 120),
         "auth_ip_limit": _positive_int("PANORAMA_AUTH_IP_LIMIT", 60),
         "auth_ip_window_seconds": _positive_int(

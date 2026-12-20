@@ -3,7 +3,7 @@ import { panoramaApiFetch, panoramaApiError } from "@/lib/panorama-api";
 import { liveFrameSize } from "@/lib/live-frame";
 
 export type Session = { key: string; uploaded: number; submitted: boolean };
-export type Status = { state: "uploading" | "queued" | "processing" | "ready" | "failed"; message: string };
+export type Status = { state: "uploading" | "queued" | "processing" | "ready" | "failed"; message: string; queue_position: number; estimated_wait_seconds: number; attempt: number; slots: number };
 
 export function remember(uid: string, key?: string) {
   try {
@@ -37,7 +37,7 @@ export async function surveyRequest(uid: string, path: string, method: string, s
       signal.removeEventListener("abort", cancel);
     }
     if (response.ok) return response;
-    if (response.status === 429 && retry < 2) {
+    if ((response.status === 429 || (path !== "start" && [502, 503, 504].includes(response.status))) && retry < 3) {
       const delay = Math.min(65, Math.max(2, Number(response.headers.get("Retry-After")) || 10));
       await new Promise(resolve => setTimeout(resolve, delay * 1000));
       continue;

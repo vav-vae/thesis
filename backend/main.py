@@ -376,7 +376,7 @@ async def decode_image_contents(
     return image, len(contents), pixel_count
 
 
-app.include_router(survey_routes(decode_image_contents, processor_capacity, MAX_TOTAL_PIXELS))
+app.include_router(survey_routes(decode_image_contents, processor_capacity, MAX_TOTAL_PIXELS, SECURITY_SETTINGS["max_concurrent_jobs"]))
 
 
 def panorama_working_size(width: int, height: int, pixel_limit: int) -> tuple[int, int]:

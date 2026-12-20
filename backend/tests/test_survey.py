@@ -102,3 +102,43 @@ class SurveyTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("no-store", response.headers["cache-control"])
                 await client.delete("/survey/session" + key)
                 self.assertEqual((await client.get("/survey/preview" + key)).status_code, 410)
+
+    async def test_queue_and_alignment_retry(self):
+        from fastapi import FastAPI
+        from backend.survey import buyer, survey_routes, StitchingError
+        image = np.zeros((16, 32, 3), np.uint8)
+
+        async def decode(*args, **kwargs):
+            return image, 1, 512
+
+        gate = asyncio.Semaphore(0)
+        api = FastAPI()
+        api.include_router(survey_routes(decode, gate, 1000000))
+        api.dependency_overrides[buyer] = lambda: uid
+        keys = []
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api), base_url="https://test") as client:
+            self.client = client
+            for uid in range(10):
+                key = await self.begin()
+                keys.append(key)
+                await self.batch(key, ["around", "top", "bottom"] * 2)
+                await client.post("/survey/generate" + key + "&count=6")
+                info = (await client.get("/survey/status" + key)).json()
+                self.assertEqual(info["queue_position"], uid + 1)
+                self.assertGreater(info["estimated_wait_seconds"], 0)
+            for uid in range(9):
+                await client.delete("/survey/session" + keys[uid])
+            uid = 9
+            with patch("backend.survey.reconstruct_hybrid_panorama", side_effect=[
+                StitchingError("Photo alignment is inconsistent"),
+                (image, None, {"ai_completion_used": False})
+            ]) as render:
+                gate.release()
+                for _ in range(100):
+                    info = (await client.get("/survey/status" + key)).json()
+                    if info["state"] == "ready":
+                        break
+                    await asyncio.sleep(.01)
+                self.assertEqual(info["state"], "ready")
+                self.assertEqual(info["attempt"], 2)
+                self.assertEqual(render.call_count, 2)
