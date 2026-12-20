@@ -335,6 +335,7 @@ class ApiSecurityMiddleware:
         required_roles: frozenset[str] = frozenset(),
         trust_proxy_headers: bool = False,
         policies: Mapping[str, RateLimitPolicy] | None = None,
+        capacity: asyncio.Semaphore | None = None,
     ) -> None:
         self.app = app
         self.verifier = verifier
@@ -346,7 +347,16 @@ class ApiSecurityMiddleware:
         self.required_roles = required_roles
         self.trust_proxy_headers = trust_proxy_headers
         self.policies = dict(policies or self.DEFAULT_PROTECTED_POLICIES)
-        self.capacity = asyncio.Semaphore(max_concurrent_jobs)
+        self.capacity = capacity if capacity is not None else asyncio.Semaphore(max_concurrent_jobs)
+        self.policies.update({
+            "/survey/check": RateLimitPolicy("survey-check", 20, 120, 300, 1024),
+            "/survey/start": RateLimitPolicy("survey-start", 8, 100, 600, 1024),
+            "/survey/photo": RateLimitPolicy("survey-upload", 180, 600, 600, 4 * 1024 * 1024),
+            "/survey/generate": RateLimitPolicy("survey-generate", 6, 60, 600, 1024),
+            "/survey/status": RateLimitPolicy("survey-status", 120, 900, 300, 1024),
+            "/survey/preview": RateLimitPolicy("survey-preview", 15, 150, 300, 1024),
+            "/survey/session": RateLimitPolicy("survey-close", 15, 150, 300, 1024),
+        })
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope.get("method") not in {"GET", "POST", "DELETE"}:

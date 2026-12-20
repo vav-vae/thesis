@@ -320,7 +320,7 @@ function RegisterForm() {
 
       setSuccess(true);
       setTimeout(() => {
-        router.push("/login");
+        router.push(isBuyer && searchParams.get("study") === "1" ? "/survey" : "/login");
       }, 1500);
 
     } catch (error: unknown) {
@@ -825,7 +825,7 @@ function RegisterForm() {
             <p className="text-sm text-slate-600">
               Already have an account?{" "}
               <Link
-                href="/login"
+                href={isBuyer && searchParams.get("study") === "1" ? "/login?study=1" : "/login"}
                 className="font-semibold text-slate-900 hover:text-slate-700 hover:underline transition-colors"
               >
                 Sign in

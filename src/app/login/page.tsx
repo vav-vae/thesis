@@ -99,7 +99,7 @@ export default function LoginPage() {
       } else if (userData?.role === "broker") {
         router.push("/broker");
       } else {
-        router.push("/buyer");
+        router.push(new URLSearchParams(window.location.search).get("study") === "1" ? "/survey" : "/buyer");
       }
 
     } catch (error: unknown) {
@@ -208,7 +208,12 @@ export default function LoginPage() {
           </form>
           <div className="mt-8 border-t border-slate-100 pt-7 text-center">
             <p className="text-sm text-slate-600">
-              New to LiBot? <Link href="/register/choose" className="font-semibold text-slate-900 hover:underline">Create an account</Link>
+              New to LiBot? <Link href="/register/choose" onClick={(event) => {
+                if (new URLSearchParams(window.location.search).get("study") === "1") {
+                  event.preventDefault();
+                  router.push("/register?role=buyer&study=1");
+                }
+              }} className="font-semibold text-slate-900 hover:underline">Create an account</Link>
             </p>
             <Link href="/install" className="mt-5 inline-block text-xs text-slate-500 hover:underline">Install LiBot</Link>
           </div>

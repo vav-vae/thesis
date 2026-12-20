@@ -30,11 +30,13 @@ from PIL.Image import DecompressionBombError, DecompressionBombWarning
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
 try:
     from .authorization import require_broker_access
+    from .survey import survey_routes
     from .cloudinary_uploads import signed_upload
     from .notifications import FirestoreSubscriptionRepository, PushSubscriptionRequest
     from .panorama_jobs import FirestoreJobStore, job_status, run_job
 except ImportError:
     from authorization import require_broker_access
+    from survey import survey_routes
     from cloudinary_uploads import signed_upload
     from notifications import FirestoreSubscriptionRepository, PushSubscriptionRequest
     from panorama_jobs import FirestoreJobStore, job_status, run_job
@@ -177,8 +179,10 @@ app = FastAPI(
     openapi_url=None if SECURITY_SETTINGS["production"] else "/openapi.json",
 )
 app.add_middleware(StripVercelServicePrefix)
+processor_capacity = asyncio.Semaphore(SECURITY_SETTINGS["max_concurrent_jobs"])
 app.add_middleware(
     ApiSecurityMiddleware,
+    capacity=processor_capacity,
     verifier=FirebaseTokenVerifier(
         SECURITY_SETTINGS["project_id"],
         max_session_age_seconds=SECURITY_SETTINGS["max_session_age_seconds"],
@@ -370,6 +374,9 @@ async def decode_image_contents(
             logger.info("panorama_source_resized photo=%s original=%sx%s working=%sx%s", label, actual_width, actual_height, target[0], target[1])
         pixel_count = image.shape[0] * image.shape[1]
     return image, len(contents), pixel_count
+
+
+app.include_router(survey_routes(decode_image_contents, processor_capacity, MAX_TOTAL_PIXELS))
 
 
 def panorama_working_size(width: int, height: int, pixel_limit: int) -> tuple[int, int]:

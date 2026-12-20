@@ -1,0 +1,253 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { onAuthStateChanged, signOut } from "firebase/auth";
+import { doc, getDoc } from "firebase/firestore";
+import { Camera, LoaderCircle } from "lucide-react";
+import { auth, db } from "@/lib/firebase";
+import { canAccessRole } from "@/lib/role-access";
+import { HttpResponseError } from "@/lib/http-response";
+import { CAPTURE_STEPS, RECOMMENDED_CAPTURE_IMAGES, captureStepId, type CaptureStepId, type CaptureView } from "@/lib/capture-guide";
+import PhoneCameraCapture from "@/components/PhoneCameraCapture";
+import PanoramaViewer from "@/components/PanoramaViewer";
+import { cameraJpeg, previous, remember, surveyRequest, type Session, type Status } from "./session";
+
+const primary = "inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#126354] px-6 py-3 font-semibold text-white disabled:opacity-50";
+const secondary = "inline-flex min-h-12 items-center justify-center rounded-full border border-[#98b7ad] px-5 py-3 font-semibold";
+const panel = "mt-5 space-y-4 rounded-3xl border border-[#d4e1dc] bg-white p-5 sm:p-7";
+const form = "https://forms.gle/bnLMqT1GAuNxZTuR9";
+
+export default function SurveyCapture() {
+  const [account, setAccount] = useState<{ uid?: string; error?: string } | null>(null);
+  useEffect(() => {
+    let revision = 0;
+    const stop = onAuthStateChanged(auth, async user => {
+      const current = ++revision;
+      setAccount(null);
+      if (!user) { setAccount({}); return; }
+      try {
+        const profile = (await getDoc(doc(db, "users", user.uid))).data();
+        if (revision !== current) return;
+        setAccount(profile && canAccessRole("buyer", profile) ? { uid: user.uid }
+          : { error: "This study uses an active buyer account. Sign out to switch accounts." });
+      } catch {
+        if (revision === current) setAccount({ error: "Could not check your account. Check your connection and reload." });
+      }
+    });
+    return () => { revision++; stop(); };
+  }, []);
+
+  if (!account) return <p role="status">Checking your sign-in…</p>;
+  if (account.uid) return <Study key={account.uid} uid={account.uid} />;
+  return <>
+    <h1 className="text-3xl font-semibold tracking-tight">Create a 360° tour on your phone</h1>
+    <p className="mt-3 leading-6">Take guided photos of one room, explore your private preview and answer a short questionnaire. Participation is voluntary.</p>
+    <div className={panel}>
+      {account.error ? <>
+        <p role="alert">{account.error}</p>
+        <button className={secondary} onClick={() => void signOut(auth)}>Sign out</button>
+      </> : <>
+        <h2 className="text-xl font-semibold">Use a buyer account</h2>
+        <p>All participants use a buyer account for this task. Choose your actual respondent group in the questionnaire.</p>
+        <div className="flex flex-wrap gap-3">
+          <a href="/login?study=1" className={primary}>Sign in</a>
+          <a href="/register?role=buyer&study=1" className={secondary}>Create buyer account</a>
+        </div>
+      </>}
+    </div>
+    <p className="mt-5 text-sm">Open this page in Safari or Chrome on your phone. If using a messaging app, choose Open in browser.</p>
+  </>;
+}
+
+type Shot = { image: Blob; view: CaptureView; id: CaptureStepId };
+
+function Study({ uid }: { uid: string }) {
+  const [shots, setShots] = useState<Shot[]>([]);
+  const [view, setView] = useState<CaptureView>("around");
+  const [camera, setCamera] = useState(false);
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [url, setUrl] = useState("");
+  const [resume, setResume] = useState(() => previous(uid));
+  const session = useRef<Session | null>(null);
+  const operation = useRef<AbortController | null>(null);
+  const progress: Partial<Record<CaptureStepId, number>> = {};
+  for (const shot of shots) progress[shot.id] = (progress[shot.id] ?? 0) + 1;
+  const covered = CAPTURE_STEPS.every(step => progress[step.id]);
+  const next = CAPTURE_STEPS.find(step => (progress[step.id] ?? 0) < step.target);
+  useEffect(() => () => operation.current?.abort(), []);
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+
+  async function openCamera() {
+    if (operation.current) return;
+    setError("");
+    if (!shots.length) {
+      const controller = operation.current = new AbortController();
+      setBusy("Checking your connection…");
+      try {
+        await surveyRequest(uid, "check", "GET", controller.signal);
+      } catch (failure) {
+        setError(failure instanceof Error ? failure.message : "Check your connection and try again.");
+        return;
+      } finally {
+        setBusy("");
+        operation.current = null;
+      }
+    }
+    setView(next?.view ?? view);
+    setCamera(true);
+  }
+
+  async function generate() {
+    if (operation.current) return;
+    const controller = operation.current = new AbortController();
+    const signal = controller.signal;
+    const request = (path: string, method = "GET", body?: FormData) => surveyRequest(uid, path, method, signal, body);
+    setCamera(false);
+    setError("");
+    setBusy("Preparing your tour…");
+    try {
+      if (!session.current) {
+        const key: string = resume || (await (await request("start", "POST")).json()).key;
+        session.current = { key, uploaded: 0, submitted: Boolean(resume) };
+      }
+      const upload = session.current;
+      const query = "?key=" + encodeURIComponent(upload.key);
+      if (!upload.submitted) {
+        while (upload.uploaded < shots.length) {
+          const batch = new FormData();
+          let end = upload.uploaded, bytes = 0;
+          while (end < shots.length && end - upload.uploaded < 8) {
+            const shot = shots[end];
+            if (bytes && bytes + shot.image.size > 3500000) break;
+            batch.append("photos", shot.image, "capture.jpg");
+            batch.append("views", shot.view);
+            bytes += shot.image.size;
+            end++;
+          }
+          setBusy("Uploading photos " + (upload.uploaded + 1) + "–" + end + " of " + shots.length);
+          await request("photo" + query + "&index=" + upload.uploaded, "POST", batch);
+          upload.uploaded = end;
+        }
+        await request("generate" + query + "&count=" + shots.length, "POST");
+        upload.submitted = true;
+        remember(uid, upload.key);
+      }
+      for (;;) {
+        const status: Status = await (await request("status" + query)).json();
+        if (status.state === "failed" || status.state === "uploading") {
+          session.current = null;
+          remember(uid);
+          setResume(null);
+          throw new Error(status.message || "Please start a fresh capture.");
+        }
+        if (status.state === "ready") {
+          const result = await (await request("preview" + query)).blob();
+          signal.throwIfAborted();
+          setUrl(URL.createObjectURL(result));
+          setMessage(status.message);
+          setShots([]);
+          setResume(null);
+          return;
+        }
+        setBusy(status.state === "queued" ? "Waiting for the tour processor…" : "Stitching your room…");
+        await new Promise(resolve => setTimeout(resolve, 5000));
+      }
+    } catch (failure) {
+      if (failure instanceof HttpResponseError && failure.status === 410) {
+        session.current = null;
+        remember(uid);
+        setResume(null);
+      }
+      if (!signal.aborted) setError(failure instanceof Error ? failure.message : "Please try again.");
+    } finally {
+      operation.current = null;
+      setBusy("");
+    }
+  }
+
+  async function clear() {
+    const key = session.current?.key || resume;
+    if (key) {
+      setBusy("Clearing your session…");
+      try {
+        await surveyRequest(uid, "session?key=" + encodeURIComponent(key), "DELETE", new AbortController().signal);
+      } catch (failure) {
+        if (!(failure instanceof HttpResponseError && failure.status === 410)) {
+          setError("Could not confirm deletion. Check your connection and retry.");
+          return;
+        }
+      } finally { setBusy(""); }
+    }
+    remember(uid);
+    session.current = null;
+    setResume(null);
+    setShots([]);
+    setView("around");
+    setConsent(false);
+    setError("");
+    setUrl("");
+    setMessage("");
+  }
+
+  return <>
+    <h1 className="text-3xl font-semibold tracking-tight">{url ? "Explore your tour" : "Capture one room"}</h1>
+    {error && <p role="alert" className="mt-4 rounded-xl bg-red-50 p-4 text-red-900">{error}</p>}
+    {busy ? <section className={panel} aria-live="polite">
+      <LoaderCircle className="animate-spin" />
+      <p className="font-semibold">{busy}</p>
+      <p>Keep this tab open and your phone awake.</p>
+    </section> : url ? <section className={panel}>
+      <PanoramaViewer panorama={url} caption="Private survey preview" />
+      <p>Drag to find the door. Look up at the ceiling and down at the floor.</p>
+      <p className="text-sm">{message}</p>
+      <button className={secondary} onClick={clear}>Delete preview</button>
+    </section> : resume || session.current ? <section className={panel}>
+      <p>{resume ? "Your last session may still be available." : "Your photos are still on this phone."}</p>
+      <div className="flex flex-wrap gap-3">
+        <button className={primary} onClick={generate}>{resume ? "Resume tour" : "Retry"}</button>
+        <button className={secondary} onClick={clear}>Discard session</button>
+      </div>
+    </section> : <section className={panel}>
+      {!shots.length ? <>
+        <p>Choose a room you have permission to photograph. Clear the floor, keep people and private items out of view, and check mirrors.</p>
+        <p>Hold your phone sideways. Keep the lens over one spot and follow the guide for about {RECOMMENDED_CAPTURE_IMAGES} photos. Allow camera access and motion guidance when prompted.</p>
+        <p className="text-sm">Keep this tab open. Reloading during capture clears your photos. When you generate, photos go to LiBot for processing. They are cleared after processing. Unfinished uploads and private previews expire after 30 minutes. Nothing is published.</p>
+        <label className="flex items-start gap-3"><input type="checkbox" className="mt-1 size-5 shrink-0" checked={consent} onChange={e => setConsent(e.target.checked)} />I agree to participate and have the room photos processed. I can stop at any time.</label>
+      </> : <>
+        <p className="text-lg font-semibold">{shots.length} photos saved on this phone</p>
+        <p>{next ? "Next suggested row · " + next.label : "Check your room coverage before generating."}</p>
+        <ul>{CAPTURE_STEPS.map(step => <li className="flex justify-between py-1" key={step.id}>{step.label}<span>{progress[step.id] ?? 0} / {step.target}</span></li>)}</ul>
+      </>}
+      <div className="flex flex-wrap gap-3">
+        <button disabled={!consent} className={primary} onClick={openCamera}><Camera size={19} />{shots.length ? "Continue capture" : "Open camera"}</button>
+        {covered && <button className={secondary} onClick={generate}>Generate tour</button>}
+        {shots.length > 0 && <button className={secondary} onClick={() => {
+          if (window.confirm("Discard these photos and start again?")) void clear();
+        }}>Start over</button>}
+        {shots.length > 0 && <button className={secondary} onClick={() => {
+          setView(shots[shots.length - 1].view);
+          setShots(shots.slice(0, -1));
+        }}>Undo last photo</button>}
+      </div>
+    </section>}
+    <section className="my-6 space-y-3">
+      <h2 className="text-xl font-semibold">Share your experience</h2>
+      <p className="text-sm leading-6">You can give feedback even if a step failed. Select your actual group and use N/A for anything you couldn’t assess.</p>
+      <a className={url ? primary : secondary} href={form} target="_blank" rel="noopener noreferrer">Open questionnaire ↗</a>
+    </section>
+    {camera && <PhoneCameraCapture imageNumber={shots.length + 1} captureView={view} initialPhase={next?.phase}
+      captureProgress={progress} onCaptureViewChange={setView} onClose={() => setCamera(false)}
+      onFinish={covered ? generate : undefined}
+      onCapture={async (file, _, context, liveFrame) => {
+        if (!context) return false;
+        const image = liveFrame ? file : await cameraJpeg(file);
+        if (image.size > 3500000) return false;
+        const id = captureStepId(context.view, context.phase);
+        setShots(current => [...current, { image, view: context.view, id }]);
+        return true;
+      }} />}
+  </>;
+}

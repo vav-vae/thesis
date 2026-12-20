@@ -12,9 +12,10 @@ import { inspectLiveFrame, liveFrameSize } from "@/lib/live-frame";
 type PhoneCameraCaptureProps = {
   imageNumber: number;
   replacement?: { total: number; phase: CapturePhase; original: File; target?: CaptureShotContext };
+  initialPhase?: CapturePhase;
   captureView?: CaptureView;
   onCaptureViewChange?: (view: CaptureView) => void;
-  onCapture: (file: File, heading?: number, context?: CaptureShotContext) => void | boolean | Promise<void | boolean>;
+  onCapture: (file: File, heading?: number, context?: CaptureShotContext, liveFrame?: boolean) => void | boolean | Promise<void | boolean>;
   captureProgress?: Partial<Record<CaptureStepId, number>>;
   onClose: () => void;
   onFinish?: () => void;
@@ -31,7 +32,7 @@ function cameraMessage(error: unknown) {
   return "The live camera could not start. Retry or use your phone’s native camera.";
 }
 
-export default function PhoneCameraCapture({ imageNumber, captureView = "around", onCaptureViewChange, onCapture, onClose, onFinish, onDebug, captureProgress = {}, replacement }: PhoneCameraCaptureProps) {
+export default function PhoneCameraCapture({ initialPhase, imageNumber, captureView = "around", onCaptureViewChange, onCapture, onClose, onFinish, onDebug, captureProgress = {}, replacement }: PhoneCameraCaptureProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -49,7 +50,7 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
   const [videoAspect, setVideoAspect] = useState(0);
   const [sensorClock, setSensorClock] = useState(0);
   const [guidedShots, setGuidedShots] = useState<CaptureShotContext[]>([]);
-  const [capturePhase, setCapturePhase] = useState<CapturePhase>(replacement?.phase ?? "bridge");
+  const [capturePhase, setCapturePhase] = useState<CapturePhase>(replacement?.phase ?? initialPhase ?? "bridge");
   const [rearFacing, setRearFacing] = useState(true);
   const [motionEnabled, setMotionEnabled] = useState(false);
   const [isLandscape, setIsLandscape] = useState(false);
@@ -289,6 +290,8 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
     setPreview({ file, url, heading: capturedHeading, pitch: capturedPitch, absoluteHeading });
   };
 
+  const liveFrames = useRef(new WeakSet<File>());
+
   const useNativePhoto = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0];
     if (file) createPreview(file);
@@ -296,7 +299,7 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
   };
 
   const savePhoto = async (file: File, capturedHeading: number | null, capturedPitch: number | null, absoluteHeading: boolean) => {
-    const accepted = await onCapture(file, capturedHeading ?? undefined, { view: captureView, phase, pitch: capturedPitch, heading: capturedHeading, absoluteHeading });
+    const accepted = await onCapture(file, capturedHeading ?? undefined, { view: captureView, phase, pitch: capturedPitch, heading: capturedHeading, absoluteHeading }, liveFrames.current.has(file));
     if (accepted === false) throw new Error("This photo was not accepted. Follow the selected view’s capture guide and try again.");
     if (!replacement && phase !== "pole" && capturedHeading != null && capturedPitch != null) {
       setGuidedShots(previous => [...previous, { view: captureView, phase, heading: capturedHeading, pitch: capturedPitch, absoluteHeading }]);
@@ -350,6 +353,7 @@ export default function PhoneCameraCapture({ imageNumber, captureView = "around"
       if (request !== cameraRequestRef.current) return;
       if (!blob) throw new Error("The camera frame could not be saved.");
       capturedFile = new File([blob], `capture-${captureView}-${imageNumber}-${capturedAt}.jpg`, { type: "image/jpeg", lastModified: capturedAt });
+      liveFrames.current.add(capturedFile);
       if (replacement || reviewEveryPhoto || warning) {
         createPreview(capturedFile, capturedHeading, capturedPitch, absoluteHeading);
         setReviewHint(warning);
