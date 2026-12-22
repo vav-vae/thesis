@@ -9,6 +9,7 @@ import { canAccessRole } from "@/lib/role-access";
 import { HttpResponseError } from "@/lib/http-response";
 import { CAPTURE_STEPS, RECOMMENDED_CAPTURE_IMAGES, captureStepId, type CaptureStepId, type CaptureView } from "@/lib/capture-guide";
 import PhoneCameraCapture from "@/components/PhoneCameraCapture";
+import SurveyTasks from "./SurveyTasks";
 import PanoramaViewer from "@/components/PanoramaViewer";
 import { cameraJpeg, previous, remember, surveyRequest, type Session, type Status } from "./session";
 
@@ -40,8 +41,8 @@ export default function SurveyCapture() {
   if (!account) return <p role="status">Checking your sign-in…</p>;
   if (account.uid) return <Study key={account.uid} uid={account.uid} />;
   return <>
-    <h1 className="text-3xl font-semibold tracking-tight">Create a 360° tour on your phone</h1>
-    <p className="mt-3 leading-6">Take guided photos of one room, explore your private preview and answer a short questionnaire. Participation is voluntary.</p>
+    <h1 className="text-3xl font-semibold tracking-tight">Try LiBot on your phone</h1>
+    <p className="mt-3 leading-6">Capture a private tour, explore real listings, practice a negotiation and a viewing, then share feedback. Participation is voluntary.</p>
     <div className={panel}>
       {account.error ? <>
         <p role="alert">{account.error}</p>
@@ -211,7 +212,15 @@ function Study({ uid }: { uid: string }) {
   }
 
   return <>
-    <h1 className="text-3xl font-semibold tracking-tight">{url ? "Explore your tour" : "Capture one room"}</h1>
+    {!busy && !camera && <nav aria-label="Survey activities" className="mb-3 flex flex-wrap gap-x-4 text-sm font-medium text-[#126354] underline underline-offset-4">
+      <a className="py-3" href="#capture">Live capture</a>
+      {!shots.length && <>
+        <a className="py-3" href="#more-tasks">Buyer tools</a>
+        <a className="py-3" href="#practice">Practice</a>
+      </>}
+      <a className="py-3" href="#feedback">Feedback</a>
+    </nav>}
+    <h1 id="capture" className="text-3xl font-semibold tracking-tight">{url ? "Explore your tour" : "Capture one room"}</h1>
     {error && <p role="alert" className="mt-4 rounded-xl bg-red-50 p-4 text-red-900">{error}</p>}
     {busy ? <section className={panel} aria-live="polite">
       <LoaderCircle className="animate-spin" />
@@ -251,9 +260,13 @@ function Study({ uid }: { uid: string }) {
         }}>Undo last photo</button>}
       </div>
     </section>}
-    <section className="my-6 space-y-3">
+    <div hidden={Boolean(busy || camera)}>
+      {shots.length > 0 && <p className="mt-5 text-sm font-medium">Finish or discard your photos before switching tabs. You can still give feedback below.</p>}
+      <div hidden={shots.length > 0}><SurveyTasks /></div>
+    </div>
+    <section id="feedback" className="my-6 space-y-3">
       <h2 className="text-xl font-semibold">Share your experience</h2>
-      <p className="text-sm leading-6">You can give feedback even if a step failed. Select your actual group and use N/A for anything you couldn’t assess.</p>
+      <p className="text-sm leading-6">Select your actual respondent group. Rate only what you tried. Mention any failed steps or simulated activities in your feedback. You can respond even if capture failed.</p>
       <a className={url ? primary : secondary} href={form} target="_blank" rel="noopener noreferrer">Open questionnaire ↗</a>
     </section>
     {camera && <PhoneCameraCapture imageNumber={shots.length + 1} captureView={view} initialPhase={next?.phase}

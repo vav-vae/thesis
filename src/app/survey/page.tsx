@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import SurveyCapture from "./SurveyCapture";
 
 export const metadata: Metadata = {
-  title: "Live capture study",
+  title: "LiBot usability study",
   robots: { index: false, follow: false },
 };
 
@@ -12,7 +12,7 @@ export default function SurveyPage() {
       <div className="mx-auto max-w-2xl">
         <header className="mb-6 flex items-center gap-3 border-b border-[#ceded8] pb-4">
           <span className="text-2xl font-bold tracking-tight">LiBot</span>
-          <span className="border-l border-[#b7cec6] pl-3 text-sm">Live capture study</span>
+          <span className="border-l border-[#b7cec6] pl-3 text-sm">Usability study</span>
         </header>
         <SurveyCapture />
       </div>
