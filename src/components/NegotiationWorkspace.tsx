@@ -5,7 +5,7 @@ import Link from "next/link";
 import { onAuthStateChanged } from "firebase/auth";
 import { arrayUnion, collection, doc, getDoc, onSnapshot, query, runTransaction, Timestamp, updateDoc, where } from "firebase/firestore";
 import { Trash2 } from "lucide-react";
-import { canDeleteMessage, deleteMessageText } from "@/lib/negotiation-message";
+import { canDeleteMessage, deleteMessageText, visibleConversation } from "@/lib/negotiation-message";
 import { Archive, ArrowDown, CalendarDays, Check, ChevronLeft, ClipboardCheck, MessageCircle, Home, Mail, MapPin, Phone, Search, Send, UserRound, X } from "lucide-react";
 import { auth, db } from "@/lib/firebase";
 import { isRemoteImageUrl } from "@/lib/cloudinary";
@@ -40,6 +40,7 @@ type Negotiation = {
   viewing?: ViewingDetails;
   dealChecklist?: DealChecklist;
   archivedBy?: string[];
+  clearedThrough?: Record<string, number>;
 };
 
 const money = (value?: string | number) => value === undefined || value === "" ? "Not provided" : `₱${Number(value).toLocaleString("en-PH")}`;
@@ -80,6 +81,8 @@ export default function NegotiationWorkspace({ role }: { role: Role }) {
       const records = snapshot.docs
         .map((item) => ({ id: item.id, ...item.data() } as Negotiation))
         .filter((item) => !item.archivedBy?.includes(userId))
+        .map(item => visibleConversation(item, userId))
+        .filter((item): item is Negotiation => item !== null)
         .sort((a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0));
       setItems(records);
       if (requested && records.some(item => item.id === requested)) {
@@ -177,6 +180,34 @@ export default function NegotiationWorkspace({ role }: { role: Role }) {
     });
     return () => { observer.disconnect(); window.cancelAnimationFrame(frame); };
   }, [selectedId, selected?.messages?.length]);
+
+  const deleteConversation = async () => {
+    if (!selected || !userId || working) return;
+    if (!window.confirm("Delete this entire conversation from your inbox? You won’t see this history again. The other person keeps their copy. Offers and agreements remain valid.")) return;
+    const ref = doc(db, "negotiations", selected.id);
+    const through = (selected.clearedThrough?.[userId] ?? 0) + (selected.messages?.length ?? 0);
+    setWorking(true);
+    setError("");
+    try {
+      await runTransaction(db, async transaction => {
+        const chat = (await transaction.get(ref)).data() as Negotiation | undefined;
+        if (!chat || auth.currentUser?.uid !== userId ||
+            (role === "buyer" ? chat.buyerId : chat.brokerId) !== userId) {
+          throw new Error("Conversation unavailable");
+        }
+        // Only clear what was visible at confirmation, even if a reply just arrived.
+        transaction.update(ref, {
+          clearedThrough: { ...chat.clearedThrough, [userId]: Math.max(through, chat.clearedThrough?.[userId] ?? 0) },
+        });
+      });
+      updateDraft(emptyDraft);
+      setMobileChatOpen(false);
+    } catch {
+      setError("Could not delete this conversation. Check your connection and try again.");
+    } finally {
+      setWorking(false);
+    }
+  };
 
   const deleteMessage = async (message: Message) => {
     if (!selected || working || !canDeleteMessage(message, userId)) return;
@@ -348,6 +379,10 @@ export default function NegotiationWorkspace({ role }: { role: Role }) {
                   )}
                 </Link>
               </div>
+              <button type="button" className={styles.deleteMessage} aria-label="Delete conversation"
+                title="Delete conversation" disabled={working} onClick={() => void deleteConversation()}>
+                <Trash2 size={19} />
+              </button>
               <ReportButton key={selected.id} reporterRole={role} targetType="user" targetId={person.id} reportedUserId={person.id}
                 targetLabel={person.name} propertyId={selected.propertyId} negotiationId={selected.id} iconOnly className={styles.report} />
             </header>

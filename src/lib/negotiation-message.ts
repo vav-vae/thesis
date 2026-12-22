@@ -1,3 +1,13 @@
+// Messages are appended in order. Individual deletions retain their position.
+export function visibleConversation<T extends { messages?: unknown[]; clearedThrough?: Record<string, number> }>(
+  chat: T, uid: string,
+): T | null {
+  const count = chat.clearedThrough?.[uid];
+  if (count === undefined || !Number.isSafeInteger(count) || count < 0) return chat;
+  if (!chat.messages || chat.messages.length <= count) return null;
+  return { ...chat, messages: chat.messages.slice(count) };
+}
+
 type ChatMessage = {
   id: string;
   senderId: string;

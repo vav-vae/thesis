@@ -1,5 +1,7 @@
 "use client";
 
+import { visibleConversation } from "@/lib/negotiation-message";
+
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { onAuthStateChanged } from "firebase/auth";
@@ -128,6 +130,7 @@ export default function NotificationCenter({ audience }: { audience: Audience })
     const unsubscribeChats = onSnapshot(query(collection(db, "negotiations"), where(scheduleField, "==", userId)), (snapshot) => {
       setChats(snapshot.docs.flatMap<NotificationItem>((item) => {
         const chat = item.data();
+        if (!visibleConversation(chat, userId)) return [];
         const last = Array.isArray(chat.messages) && chat.messages.at(-1);
         const sender = audience === "broker" ? chat.buyerId : chat.brokerId;
         if (!sender || sender === userId || last?.deleted || last?.senderId !== sender || chat.archivedBy?.includes(userId)) return [];
