@@ -1,5 +1,6 @@
 "use client";
 
+import { useDisclosure } from "@/hooks/useDisclosure";
 import { visibleConversation } from "@/lib/negotiation-message";
 
 import { useEffect, useMemo, useState } from "react";
@@ -74,7 +75,7 @@ const dayKey = (date: Date) => `${date.getFullYear()}-${date.getMonth() + 1}-${d
 
 export default function NotificationCenter({ audience }: { audience: Audience }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const { open, setOpen, root, trigger, id } = useDisclosure();
   const [userId, setUserId] = useState("");
   const [properties, setProperties] = useState<PropertyRecord[]>([]);
   const [verificationStatus, setVerificationStatus] = useState("");
@@ -245,18 +246,18 @@ export default function NotificationCenter({ audience }: { audience: Audience })
     if (userId) window.localStorage.setItem(`${audience}-notifications-removed:${userId}`, JSON.stringify(next));
   };
 
-  return <div className="relative">
-    <button aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`} aria-expanded={open} onClick={() => setOpen((current) => !current)} className="relative flex h-10 w-10 items-center justify-center rounded-xl text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900">
+  return <div ref={root} className="relative">
+    <button type="button" ref={trigger} aria-controls={open ? id : undefined} aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`} aria-expanded={open} onClick={() => setOpen((current) => !current)} className="relative flex h-10 w-10 items-center justify-center rounded-xl text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900">
       <Bell size={20} />
       {unreadCount > 0 && <span className="absolute -right-1 -top-1 flex min-h-5 min-w-5 items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-bold text-white">{unreadCount > 9 ? "9+" : unreadCount}</span>}
     </button>
 
-    {open && <div className="notification-panel fixed inset-x-4 top-20 z-50 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:w-[min(24rem,calc(100vw-2rem))]">
+    {open && <div id={id} role="region" aria-label="Notifications" className="notification-panel fixed inset-x-4 top-20 z-50 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:w-[min(24rem,calc(100vw-2rem))]">
       <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
         <div><h2 className="font-semibold text-slate-900">Notifications</h2><p className="text-xs text-slate-500">Your latest LiBot activity</p></div>
         <button onClick={markAllRead} disabled={unreadCount === 0} className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 disabled:text-slate-300"><CheckCheck size={15} />Mark all read</button>
       </div>
-      <div className="max-h-[28rem] overflow-y-auto">
+      <div className="max-h-[min(28rem,calc(100dvh-13rem))] overflow-y-auto overscroll-contain">
         {visibleNotifications.map((notification) => {
           const unread = !readIds.includes(notification.id);
           const Icon = notification.kind === "chat" ? MessageCircle : notification.kind === "verification" ? ShieldCheck : notification.kind === "report" ? Flag : notification.kind === "schedule" ? CalendarDays : Home;

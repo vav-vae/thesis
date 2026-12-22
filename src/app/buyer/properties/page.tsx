@@ -340,13 +340,14 @@ function BuyerPropertiesContent() {
               {filteredProperties.length > 0 ? (
                 <>
                 <div className="grid grid-cols-1 gap-3 sm:gap-6 md:grid-cols-2 lg:grid-cols-3">
-                  {visibleProperties.map((property) => (
+                  {visibleProperties.map((property, index) => (
                     <article key={property.id} className="ui-card group relative grid h-full grid-cols-[6.5rem_minmax(0,1fr)] overflow-hidden transition-shadow hover:shadow-md sm:flex sm:flex-col">
                       {/* Image Container */}
                       <div className="relative min-h-28 overflow-hidden bg-gradient-to-br from-slate-200 to-slate-300 sm:h-48">
                         {property.image ? (
                           <SafeImage
                             src={property.image as string}
+                            priority={index === 0}
                             alt={property.title || "Property cover"}
                             fill
                             sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, (min-width: 640px) 100vw, 104px"

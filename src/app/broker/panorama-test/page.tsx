@@ -22,7 +22,8 @@ import {
 } from "lucide-react";
 
 import PanoramaViewer from "@/components/PanoramaViewer";
-import PhoneCameraCapture from "@/components/PhoneCameraCapture";
+import PhoneCameraCapture from "@/components/LazyCamera";
+import { useScreenAwake } from "@/hooks/useScreenAwake";
 import CapturedPhotoGallery from "@/components/CapturedPhotoGallery";
 import CapturedPhotoPreview from "@/components/CapturedPhotoPreview";
 import { auth, db } from "@/lib/firebase";
@@ -114,6 +115,7 @@ export default function CreateVirtualTourPage() {
   const [metrics, setMetrics] = useState<StitchMetrics | null>(null);
   const tourJob = useTourGenerationJob(brokerId);
   const generating = tourJob.active;
+  useScreenAwake(generating);
   const [restoredInput, setRestoredInput] = useState<TourGenerationJob["input"] | null>(null);
   const [addingOverheadPhoto, setAddingOverheadPhoto] = useState(false);
   const generationStage = tourJob.connection || tourJob.job?.stage || "Starting background job";

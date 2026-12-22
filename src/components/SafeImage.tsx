@@ -41,6 +41,7 @@ export default function SafeImage({
         alt={alt}
         className={`absolute inset-0 h-full w-full ${className ?? ""}`}
         decoding="async"
+        fetchPriority={priority ? "high" : undefined}
         loading={priority ? "eager" : "lazy"}
         style={style}
       />
@@ -58,6 +59,7 @@ export default function SafeImage({
       height={height}
       className={className}
       decoding="async"
+      fetchPriority={priority ? "high" : undefined}
       loading={priority ? "eager" : "lazy"}
       style={style}
     />

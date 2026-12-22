@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { panoramaImageHref } from "@/lib/panorama-image-link";
 
 type PanoramaStatus = "loading" | "slow" | "ready" | "error";
@@ -13,6 +13,7 @@ type PanoramaViewerProps = {
 };
 
 export default function PanoramaViewer({ panorama, caption, fullScreen = false, flush = false, inspectImage = false }: PanoramaViewerProps) {
+  const instructions = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<{ panorama: string; attempt: number; status: PanoramaStatus } | null>(null);
@@ -27,6 +28,29 @@ export default function PanoramaViewer({ panorama, caption, fullScreen = false, 
     let textures: import("marzipano").TextureStore | undefined;
     let resizeObserver: ResizeObserver | undefined;
     let cancelled = false;
+    let view: import("marzipano").RectilinearView | undefined;
+    let initial: { yaw: number; pitch: number; fov: number } | undefined;
+    // Layout changes can constrain the zoom after loading, before the first gesture.
+    const rememberStart = () => { initial ??= view?.parameters(); };
+    container.addEventListener("pointerdown", rememberStart, true);
+    container.addEventListener("wheel", rememberStart, true);
+    const navigate = (event: KeyboardEvent) => {
+      if (!view || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+      rememberStart();
+      const angle = Math.PI / 24;
+      switch (event.key) {
+        case "ArrowLeft": view.offsetYaw(-angle); break;
+        case "ArrowRight": view.offsetYaw(angle); break;
+        case "ArrowUp": view.offsetPitch(-angle); break;
+        case "ArrowDown": view.offsetPitch(angle); break;
+        case "+": case "=": view.offsetFov(-angle); break;
+        case "-": view.offsetFov(angle); break;
+        case "Home": if (initial) view.setParameters(initial); break;
+        default: return;
+      }
+      event.preventDefault();
+    };
+    container.addEventListener("keydown", navigate);
     const updateStatus = (status: PanoramaStatus) => {
       if (!cancelled) setLoad({ panorama, attempt, status });
     };
@@ -50,7 +74,7 @@ export default function PanoramaViewer({ panorama, caption, fullScreen = false, 
       const source = Marzipano.ImageUrlSource.fromString(panorama);
       const geometry = new Marzipano.EquirectGeometry([{ width: 4096 }]);
       const limiter = Marzipano.RectilinearView.limit.traditional(4096, (100 * Math.PI) / 180);
-      const view = new Marzipano.RectilinearView({ yaw: 0, pitch: 0, fov: (85 * Math.PI) / 180 }, limiter);
+      view = new Marzipano.RectilinearView({ yaw: 0, pitch: 0, fov: (85 * Math.PI) / 180 }, limiter);
       const scene = viewer.createScene({ source, geometry, view });
 
       // An active scene may still be blank until its texture is loaded.
@@ -62,6 +86,9 @@ export default function PanoramaViewer({ panorama, caption, fullScreen = false, 
 
     return () => {
       cancelled = true;
+      container.removeEventListener("keydown", navigate);
+      container.removeEventListener("pointerdown", rememberStart, true);
+      container.removeEventListener("wheel", rememberStart, true);
       window.clearTimeout(slowTimer);
       textures?.removeEventListener("textureLoad", onLoaded);
       textures?.removeEventListener("textureError", onError);
@@ -73,7 +100,12 @@ export default function PanoramaViewer({ panorama, caption, fullScreen = false, 
   return (
     <figure className={fullScreen ? "h-full" : undefined}>
       <div className={`relative isolate w-full overflow-hidden bg-slate-950 ${fullScreen ? `h-full ${flush ? "" : "rounded-xl"}` : "h-[28rem] rounded-2xl"}`}>
-        <div ref={containerRef} role="img" aria-label={caption || "Interactive panorama"} aria-busy={status === "loading" || status === "slow"} className="absolute inset-0 cursor-grab active:cursor-grabbing" />
+        <div ref={containerRef} role="group" tabIndex={status === "ready" ? 0 : -1}
+          aria-label={caption || "Interactive panorama"}
+          aria-describedby={instructions} aria-busy={status === "loading" || status === "slow"} className="panorama-surface absolute inset-0 cursor-grab active:cursor-grabbing" />
+        <span id={instructions} className="panorama-hint pointer-events-none absolute inset-x-3 bottom-4 z-10 mx-auto w-fit rounded-lg bg-black/80 px-3 py-2 text-center text-sm text-white">
+          Arrows to look around · + / − to zoom · Home to reset
+        </span>
         {status !== "ready" && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-950 px-5 text-center text-white">
             <div>

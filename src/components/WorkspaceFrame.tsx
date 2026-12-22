@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Menu, X } from "lucide-react";
 import AppLogo from "@/components/AppLogo";
@@ -15,7 +15,20 @@ export default function WorkspaceFrame({ label, home, navigation, children }: {
   const contentId = useId();
   const dialogId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  const close = () => dialog.current?.close();
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 1280px)");
+    const sync = () => {
+      if (desktop.matches) dialog.current?.close();
+    };
+    desktop.addEventListener("change", sync);
+    return () => desktop.removeEventListener("change", sync);
+  }, []);
+  useEffect(() => {
+    if (expanded) dialog.current?.showModal();
+    else dialog.current?.close();
+  }, [expanded]);
+  const close = () => setExpanded(false);
 
   return (
     <div className="workspace-frame">
@@ -27,11 +40,11 @@ export default function WorkspaceFrame({ label, home, navigation, children }: {
         </Link>
         <nav className="workspace-desktop-nav" aria-label={`${label} navigation`}>{navigation()}</nav>
         <div className="workspace-tools"><ThemeToggle showLabel /></div>
-        <button type="button" className="workspace-menu-button" aria-haspopup="dialog" aria-controls={dialogId} onClick={() => dialog.current?.showModal()}>
+        <button type="button" className="workspace-menu-button" aria-haspopup="dialog" aria-controls={dialogId} aria-expanded={expanded} onClick={() => setExpanded(true)}>
           <Menu size={19} aria-hidden="true" /> Menu
         </button>
       </div>
-      <dialog ref={dialog} id={dialogId} aria-label={`${label} navigation`} className="workspace-dialog" onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
+      <dialog ref={dialog} onClose={close} id={dialogId} aria-label={`${label} navigation`} className="workspace-dialog" onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
         <div className="workspace-dialog-inner">
           <div className="workspace-dialog-heading">
             <strong>{label}</strong>

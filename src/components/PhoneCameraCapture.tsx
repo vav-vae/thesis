@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Camera, Check, ChevronUp, Compass, LoaderCircle, Maximize2, Minimize2, MoreHorizontal, RefreshCcw, RotateCcw, SwitchCamera, Upload, X } from "lucide-react";
 import { CAPTURE_GUIDE, CAPTURE_VIEWS, CAPTURE_STEPS, MIN_CAPTURE_IMAGES, RECOMMENDED_CAPTURE_IMAGES, captureTurnStep, captureStepId, captureAlignment, guidedRow, steadyLens, type LensSample, retakeAlignment, rearCameraHeading, rearCameraPitch, type CaptureShotContext, type CaptureStepId, type CapturePhase, type CaptureView } from "@/lib/capture-guide";
+import { useScreenAwake } from "@/hooks/useScreenAwake";
 import styles from "./PhoneCameraCapture.module.css";
 import CapturedPhotoPreview, { LocalCaptureImage } from "./CapturedPhotoPreview";
 import { inspectLiveFrame, liveFrameSize } from "@/lib/live-frame";
@@ -101,6 +102,8 @@ export default function PhoneCameraCapture({ initialPhase, imageNumber, captureV
     : !rearFacing ? "Switch to the rear camera for angle guidance"
     : !sensorFresh || pitch == null ? "Waiting for motion data · follow the visual overlap guide"
     : positionHint;
+
+  useScreenAwake(Boolean(activeStream));
 
   const resetHeadings = () => {
     setGuidedShots([]);

@@ -226,7 +226,7 @@ body {
 input,
 textarea,
 select {
-  @apply transition-all duration-200;
+  @apply transition-colors duration-200;
   max-width: 100%;
 }
 
@@ -713,9 +713,73 @@ html.dark ::-webkit-scrollbar-thumb { background: #315b60; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  * {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Keep controls reachable in narrow, zoomed and landscape viewports. */
+.account-popover {
+  max-height: calc(100vh - 6rem);
+  max-height: calc(100dvh - 6rem - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.account-popover a[aria-current="page"] {
+  color: var(--color-brand-strong);
+  background: var(--color-brand-surface);
+  font-weight: 600;
+}
+.workspace-dialog { overscroll-behavior: contain; }
+.workspace-dialog-inner {
+  padding-top: max(1rem, env(safe-area-inset-top));
+  padding-right: max(1rem, env(safe-area-inset-right));
+}
+:where(input, textarea, select, button, a[href], summary):focus-visible {
+  scroll-margin-block: 6rem 2rem;
+}
+:is(input, textarea, select):user-invalid:not(:disabled) {
+  border-color: #bd3838;
+  box-shadow: 0 0 0 1px #bd3838;
+}
+@media (pointer: coarse) {
+  :is(input:not([type]), input:is([type="text"], [type="email"], [type="password"], [type="tel"], [type="search"], [type="number"], [type="url"]), textarea, select):enabled {
+    font-size: max(1rem, 16px);
+  }
+}
+@media (forced-colors: active) {
+  :is(button, input, select, textarea, .ui-button) { border: 1px solid ButtonText; }
+  :is(a, button, input, textarea, select, [tabindex]):focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+  :is(input, textarea, select):user-invalid { border: 2px dashed CanvasText; }
+}
+
+.panorama-surface:focus-visible { outline: 3px solid white; outline-offset: -4px; }
+.panorama-hint { display: none; }
+.panorama-surface:focus-visible + .panorama-hint { display: block; }
+
+.action-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(32rem, 100% - 1.5rem);
+  max-width: none;
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  padding: 0;
+  border-radius: 1.5rem;
+  background: var(--color-bg-primary);
+  color: var(--color-text);
+}
+.action-dialog::backdrop { background: rgb(5 25 24 / 0.60); }
+body:has(.action-dialog[open]) { overflow: hidden; }
+.action-dialog button[aria-label^="Close"] { min-width: 44px; min-height: 44px; display: grid; place-items: center; }
+.action-dialog form > div:last-child { flex-wrap: wrap; }

@@ -8,7 +8,8 @@ import { auth, db } from "@/lib/firebase";
 import { canAccessRole } from "@/lib/role-access";
 import { HttpResponseError } from "@/lib/http-response";
 import { CAPTURE_STEPS, RECOMMENDED_CAPTURE_IMAGES, captureStepId, type CaptureStepId, type CaptureView } from "@/lib/capture-guide";
-import PhoneCameraCapture from "@/components/PhoneCameraCapture";
+import PhoneCameraCapture from "@/components/LazyCamera";
+import { useScreenAwake } from "@/hooks/useScreenAwake";
 import SurveyTasks, { Explore, type Group } from "./SurveyTasks";
 import PanoramaViewer from "@/components/PanoramaViewer";
 import { cameraJpeg, previous, remember, surveyRequest, type Session, type Status } from "./session";
@@ -69,6 +70,7 @@ function Study({ uid }: { uid: string }) {
   const [consent, setConsent] = useState(false);
   const [canRetry, setCanRetry] = useState(false);
   const [busy, setBusy] = useState("");
+  useScreenAwake(Boolean(busy));
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [url, setUrl] = useState("");

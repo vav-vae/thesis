@@ -7,6 +7,7 @@ import { collection, getDocs, query, where } from "firebase/firestore";
 import { House, MapPin, PlayCircle, Search } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { isRemoteImageUrl } from "@/lib/cloudinary";
+import Image from "next/image";
 import SafeImage from "@/components/SafeImage";
 import AppLogo from "@/components/AppLogo";
 import Skeleton from "@/components/Skeleton";
@@ -94,7 +95,7 @@ export default function HomePage() {
               <p className={styles.heroDescription}>Browse properties in Iloilo, look around in 360°, and schedule a viewing when you’re ready.</p>
             </div>
             <div className={styles.heroImage}>
-              <SafeImage src="/background.png" alt="" fill priority sizes="(min-width: 1024px) 60vw, 100vw" className="object-cover" />
+              <Image src="/background.png" alt="" fill preload sizes="(min-width: 1024px) 60vw, 100vw" className="object-cover" />
               <Link href="/buyer/properties?tour=1" className={styles.tourLink}><PlayCircle size={20} aria-hidden="true" /> Explore 360° tours</Link>
             </div>
           </div>

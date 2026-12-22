@@ -24,6 +24,11 @@ declare module "marzipano" {
 
   export class RectilinearView {
     constructor(parameters?: Record<string, number>, limiter?: unknown);
+    parameters(): { yaw: number; pitch: number; fov: number };
+    offsetYaw(radians: number): void;
+    offsetPitch(radians: number): void;
+    offsetFov(radians: number): void;
+    setParameters(parameters: { yaw: number; pitch: number; fov: number }): void;
     static limit: { traditional(maxResolution: number, maxVerticalFov: number): unknown };
   }
 }
