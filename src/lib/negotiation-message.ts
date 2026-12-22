@@ -1,0 +1,19 @@
+type ChatMessage = {
+  id: string;
+  senderId: string;
+  text: string;
+  offerAmount?: number;
+  deleted?: boolean;
+};
+
+export function canDeleteMessage(message: ChatMessage, uid: string) {
+  return Boolean(uid && message.id && message.senderId === uid && !message.deleted && message.offerAmount == null);
+}
+
+// Keep the message ID and position stable for read receipts and concurrent replies.
+export function deleteMessageText<T extends ChatMessage>(messages: T[], id: string, uid: string) {
+  const index = messages.findIndex(message => message.id === id);
+  if (index < 0 || messages.findLastIndex(message => message.id === id) !== index ||
+      !canDeleteMessage(messages[index], uid)) throw new Error("Message unavailable");
+  return messages.map((message, i) => i === index ? { ...message, text: "", deleted: true } : message);
+}

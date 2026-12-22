@@ -130,7 +130,7 @@ export default function NotificationCenter({ audience }: { audience: Audience })
         const chat = item.data();
         const last = Array.isArray(chat.messages) && chat.messages.at(-1);
         const sender = audience === "broker" ? chat.buyerId : chat.brokerId;
-        if (!sender || sender === userId || last?.senderId !== sender || chat.archivedBy?.includes(userId)) return [];
+        if (!sender || sender === userId || last?.deleted || last?.senderId !== sender || chat.archivedBy?.includes(userId)) return [];
         return [{
           id: "chat:" + item.id + ":" + (last.id ?? chat.messages.length),
           title: chat.messages.length === 1 ? "New conversation" : "New message",

@@ -82,7 +82,6 @@ function Practice({ reset }: { reset: () => void }) {
       {step === 0 ? <>
         <label className="block">Listing name<input required maxLength={70} className={input} value={name} onChange={e => setName(e.target.value)} /></label>
         <label className="block">Asking price (₱)<input required className={input} type="number" min="1" step=".01" value={price} onChange={e => setPrice(e.target.value)} /></label>
-        <button type="button" className="min-h-11 font-semibold underline" aria-expanded={preview} onClick={() => setPreview(!preview)}>{preview ? "Close tour" : "Preview sample tour"}</button>
         {preview && <PanoramaViewer panorama="/survey/living-room.jpg" caption="Sample living room" />}
       </> : <div className="break-words rounded-xl bg-[#edf6f2] p-3 leading-6">
         <strong>{name}</strong><p>Asking price · {money(Number(price))}</p>
@@ -97,9 +96,12 @@ function Practice({ reset }: { reset: () => void }) {
       {step === 2 && <OfferAmountInput value={counter} onChange={setCounter} />}
       {step === 4 && <label className="block">Viewing date and time (your local time)<input className={input} type="datetime-local" required value={visit} onChange={e => setVisit(e.target.value)} /></label>}
       {notice && <p role="alert" className="text-red-800">{notice}</p>}
-      {step < 6 ? <button type="submit" className={action}>{["Save practice listing", "Send practice offer", "Send counteroffer", "Accept practice offer", "Request visit", "Confirm visit"][step]}</button>
-        : <p role="status">Practice complete. Continue to the questionnaire below.</p>}
-      {step > 0 && <button type="button" className="ml-3 min-h-11 underline" onClick={reset}>Reset practice</button>}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        {step === 0 && <button type="button" className="min-h-11 font-semibold underline underline-offset-4" aria-expanded={preview} onClick={() => setPreview(!preview)}>{preview ? "Close tour" : "Preview sample tour"}</button>}
+        {step < 6 ? <button type="submit" className={action}>{["Save practice listing", "Send practice offer", "Send counteroffer", "Accept practice offer", "Request visit", "Confirm visit"][step]}</button>
+          : <p role="status">Practice complete. Continue to the questionnaire below.</p>}
+        {step > 0 && <button type="button" className="min-h-11 shrink-0 underline underline-offset-4" onClick={reset}>Reset practice</button>}
+      </div>
     </form>
   </div>;
 }

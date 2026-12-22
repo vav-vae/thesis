@@ -3,7 +3,9 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { onAuthStateChanged } from "firebase/auth";
-import { arrayUnion, collection, doc, getDoc, onSnapshot, query, Timestamp, updateDoc, where } from "firebase/firestore";
+import { arrayUnion, collection, doc, getDoc, onSnapshot, query, runTransaction, Timestamp, updateDoc, where } from "firebase/firestore";
+import { Trash2 } from "lucide-react";
+import { canDeleteMessage, deleteMessageText } from "@/lib/negotiation-message";
 import { Archive, ArrowDown, CalendarDays, Check, ChevronLeft, ClipboardCheck, MessageCircle, Home, Mail, MapPin, Phone, Search, Send, UserRound, X } from "lucide-react";
 import { auth, db } from "@/lib/firebase";
 import { isRemoteImageUrl } from "@/lib/cloudinary";
@@ -16,7 +18,7 @@ const emptyDraft: Draft = { message: "", offer: "", showOffer: false };
 
 type Role = "buyer" | "broker";
 type Status = "active" | "accepted" | "rejected";
-type Message = { id: string; senderId: string; senderRole: Role; text: string; offerAmount?: number; createdAt?: Timestamp };
+type Message = { id: string; senderId: string; senderRole: Role; text: string; offerAmount?: number; createdAt?: Timestamp; deleted?: boolean };
 type ContactDetails = { name?: string; email?: string; phone?: string };
 type ViewingDetails = { scheduledFor?: string; location?: string; notes?: string; scheduledBy?: string; updatedAt?: Timestamp };
 type DealChecklist = { viewingCompleted?: boolean; documentsPrepared?: boolean; finalAgreementSigned?: boolean };
@@ -176,6 +178,28 @@ export default function NegotiationWorkspace({ role }: { role: Role }) {
     return () => { observer.disconnect(); window.cancelAnimationFrame(frame); };
   }, [selectedId, selected?.messages?.length]);
 
+  const deleteMessage = async (message: Message) => {
+    if (!selected || working || !canDeleteMessage(message, userId)) return;
+    if (!window.confirm("Delete this message for both participants? This cannot be undone.")) return;
+    setWorking(true);
+    setError("");
+    try {
+      const ref = doc(db, "negotiations", selected.id);
+      await runTransaction(db, async transaction => {
+        const chat = (await transaction.get(ref)).data() as Negotiation | undefined;
+        if (!chat || auth.currentUser?.uid !== userId ||
+            (role === "buyer" ? chat.buyerId : chat.brokerId) !== userId) {
+          throw new Error("Conversation unavailable");
+        }
+        transaction.update(ref, { messages: deleteMessageText(chat.messages ?? [], message.id, userId) });
+      });
+    } catch {
+      setError("Could not delete this message. Check your connection and try again.");
+    } finally {
+      setWorking(false);
+    }
+  };
+
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!selected || !userId || working || (!message.trim() && !offer)) return;
@@ -293,6 +317,7 @@ export default function NegotiationWorkspace({ role }: { role: Role }) {
                     <span className={styles.preview}>
                       {item.status === "accepted" ? "Agreed · " + money(item.agreedPrice)
                         : item.status === "rejected" ? "Offer declined"
+                        : last?.deleted ? "Message deleted"
                         : (last?.senderId === userId ? "You: " : "") + (preview || "No messages yet")}
                     </span>
                   </span>
@@ -348,13 +373,20 @@ export default function NegotiationWorkspace({ role }: { role: Role }) {
                     {divider && <div className={styles.divider}><time>{dateLabel(date)} · {clockTime(date)}</time></div>}
                     <div className={styles.line} data-mine={mine} data-grouped={grouped}>
                       {!mine && <ParticipantAvatar name={person.name} photo={profilePictures[person.id]} className={`size-7 text-xs ${grouped ? "invisible" : ""}`} />}
+                      {canDeleteMessage(item, userId) && (
+                        <button type="button" className={styles.deleteMessage} aria-label="Delete message for everyone"
+                          title="Delete message for everyone" disabled={working} onClick={() => void deleteMessage(item)}>
+                          <Trash2 size={16} />
+                        </button>
+                      )}
                       <div className={styles.bubble} data-offer={isOffer} title={date?.toLocaleString("en-PH")}>
                         <span className="sr-only">{mine ? "You" : person.name}: {date && clockTime(date)}</span>
                         {isOffer && <div className={styles.price}>
                           <span>{item.senderRole === "broker" ? "Counteroffer" : "Offer"}</span>
                           <strong>{money(item.offerAmount)}</strong>
                         </div>}
-                        {(!isOffer || !["I would like to make an offer.", "Here is my counteroffer."].includes(item.text)) && <p>{item.text}</p>}
+                        {item.deleted && !isOffer ? <em>Message deleted</em> :
+                          (!isOffer || !["I would like to make an offer.", "Here is my counteroffer."].includes(item.text)) && <p>{item.text}</p>}
                         {actionable && (
                           <div className={styles.actions}>
                             <button type="button" disabled={working} onClick={() => void setStatus("accepted")}>Accept</button>

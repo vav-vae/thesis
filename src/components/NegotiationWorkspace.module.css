@@ -111,6 +111,17 @@
 .line { display: flex; align-items: end; gap: 8px; margin-top: 12px; }
 .line[data-grouped="true"] { margin-top: 3px; }
 .line[data-mine="true"] { justify-content: flex-end; }
+.deleteMessage {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: #64748b;
+}
+.deleteMessage:hover, .deleteMessage:focus-visible { background: #fff1f2; color: #be123c; }
+.deleteMessage:disabled { opacity: .5; }
 .bubble {
   max-width: min(76%, 38rem);
   padding: 9px 15px;
