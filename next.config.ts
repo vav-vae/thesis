@@ -71,6 +71,15 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  async redirects() {
+    // Keep assets and API requests same-origin for tabs already open during the switch.
+    return [{
+      source: "/:path((?!_next/|api/|sw[.]js$|survey/live-capture[.]mp4$).*)",
+      has: [{ type: "host" as const, value: "libot-weld[.]vercel[.]app" }],
+      destination: "https://libot.software/:path",
+      permanent: true,
+    }];
+  },
   async rewrites() {
     // Keep old browser bundles using /api/backend working after the cutover.
     // This is a routing proxy, not a Next.js function running the Python work.

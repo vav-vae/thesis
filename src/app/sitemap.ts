@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-const siteUrl = "https://libot-weld.vercel.app";
+const siteUrl = "https://libot.software";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   return [

@@ -7,7 +7,7 @@ import PwaRegister from "@/components/PwaRegister";
 import SiteFooter from "@/components/SiteFooter";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://libot-weld.vercel.app"),
+  metadataBase: new URL("https://libot.software"),
   title: {
     default: "LiBot | Real Estate Listings, Virtual Tours & Viewing Management",
     template: "%s | LiBot",
@@ -22,7 +22,7 @@ export const metadata: Metadata = {
     siteName: "LiBot",
     title: "LiBot | Real Estate Listings, Virtual Tours & Viewing Management",
     description: "Explore real estate listings, arrange property viewings, and manage virtual tours and buyer negotiations with LiBot.",
-    url: "https://libot-weld.vercel.app",
+    url: "https://libot.software",
   },
   twitter: {
     card: "summary",

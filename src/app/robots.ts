@@ -7,7 +7,7 @@ export default function robots(): MetadataRoute.Robots {
       allow: ["/login", "/register"],
       disallow: ["/admin", "/buyer", "/broker", "/offline"],
     },
-    sitemap: "https://libot-weld.vercel.app/sitemap.xml",
-    host: "https://libot-weld.vercel.app",
+    sitemap: "https://libot.software/sitemap.xml",
+    host: "https://libot.software",
   };
 }
