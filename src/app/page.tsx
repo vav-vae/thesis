@@ -58,8 +58,8 @@ export default function HomePage() {
       <header className={styles.header}>
         <Link href="/" className={styles.brand}><AppLogo alt="" />LiBot</Link>
         <nav aria-label="Explore" className={styles.navigation}>
-          <Link href="/buyer/properties">Properties</Link>
-          <Link href="/buyer/properties?tour=1">Virtual tours</Link>
+          <Link prefetch={false} href="/buyer/properties">Properties</Link>
+          <Link prefetch={false} href="/buyer/properties?tour=1">Virtual tours</Link>
         </nav>
         <div className={styles.actions}>
           <ThemeToggle />
@@ -78,7 +78,7 @@ export default function HomePage() {
             </div>
             <div className={styles.heroImage}>
               <Image src="/background.webp" alt="" fill preload unoptimized className="object-cover" />
-              <Link href="/buyer/properties?tour=1" className={styles.tourLink}><PlayCircle size={20} aria-hidden="true" /> Explore 360° tours</Link>
+              <Link prefetch={false} href="/buyer/properties?tour=1" className={styles.tourLink}><PlayCircle size={20} aria-hidden="true" /> Explore 360° tours</Link>
             </div>
           </div>
 
@@ -93,12 +93,12 @@ export default function HomePage() {
         <section className={styles.featured} aria-labelledby="featured-title" aria-busy={loading}>
           <div className={styles.sectionHeading}>
             <div><h2 id="featured-title">Homes you can tour</h2><p>Take a look inside before booking a visit.</p></div>
-            <Link href="/buyer/properties?tour=1" className="ui-button ui-button-secondary">View all tours</Link>
+            <Link prefetch={false} href="/buyer/properties?tour=1" className="ui-button ui-button-secondary">View all tours</Link>
           </div>
           {loading ? <div className={styles.listings} role="status"><span className="sr-only">Loading virtual tours…</span>{[1, 2, 3].map((item) => <Skeleton key={item} className="h-28 min-[600px]:h-72" />)}</div> : featured.length ? (
             <div className={styles.listings}>
               {featured.map((property) => (
-                <Link key={property.id} href={`/buyer/properties/${property.id}`} className={`ui-card group ${styles.listing}`}>
+                <Link key={property.id} prefetch={false} href={`/buyer/properties/${property.id}`} className={`ui-card group ${styles.listing}`}>
                   <div className={styles.listingImage}>
                     {isRemoteImageUrl(property.image) ? <SafeImage src={property.image} alt="" fill sizes="(min-width: 900px) 33vw, (min-width: 600px) 50vw, 104px" className="object-cover transition-transform group-hover:scale-[1.03] motion-reduce:transform-none" /> : <House size={36} aria-hidden="true" />}
                     <span className={styles.badge}><PlayCircle size={15} aria-hidden="true" />360° tour</span>
@@ -111,7 +111,7 @@ export default function HomePage() {
             <div className={`ui-card ${styles.empty}`}>
               <PlayCircle size={28} aria-hidden="true" />
               <div><p className="font-semibold">{featuredError ? "Virtual tours are temporarily unavailable" : "No virtual tours are available yet"}</p><p className="mt-1 text-sm text-slate-500">You can still explore all property listings.</p></div>
-              <Link href="/buyer/properties" className="ui-button ui-button-secondary">Browse properties</Link>
+              <Link prefetch={false} href="/buyer/properties" className="ui-button ui-button-secondary">Browse properties</Link>
             </div>
           )}
         </section>

@@ -23,8 +23,8 @@ export default function SiteFooter() {
           </div>
           <nav aria-label="Explore" className="flex flex-col items-start gap-3 text-sm">
             <h2 className="mb-1 font-semibold text-white">Explore</h2>
-            <Link href="/buyer/properties" className="text-white/80 transition-colors hover:text-white">Browse properties</Link>
-            <Link href="/buyer/properties?tour=1" className="text-white/80 transition-colors hover:text-white">Virtual tours</Link>
+            <Link prefetch={false} href="/buyer/properties" className="text-white/80 transition-colors hover:text-white">Browse properties</Link>
+            <Link prefetch={false} href="/buyer/properties?tour=1" className="text-white/80 transition-colors hover:text-white">Virtual tours</Link>
           </nav>
           <nav aria-label="Account" className="flex flex-col items-start gap-3 text-sm">
             <h2 className="mb-1 font-semibold text-white">Account</h2>
