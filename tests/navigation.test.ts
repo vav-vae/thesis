@@ -1,4 +1,5 @@
 import test from "node:test";
+import { adminHref, adminSection } from "../src/lib/admin-navigation.ts";
 import assert from "node:assert/strict";
 import { afterLogin, isPublicBuyerListing, loginFor, logoDestination, navigationRole } from "../src/lib/role-access.ts";
 
@@ -37,4 +38,16 @@ test("invalid, external and other-role returns are never followed", () => {
 test("survey invitations take precedence only for buyers", () => {
   assert.equal(afterLogin("buyer", "?study=1&returnTo=/buyer/settings"), "/survey");
   for (const role of ["broker", "admin"]) assert.equal(afterLogin(role, "?study=1"), "/" + role);
+});
+
+test("admin logo resets to dashboard and each section survives refresh and sign-in", () => {
+  assert.equal(adminHref("dashboard"), "/admin");
+  assert.equal(adminSection(null), "dashboard");
+  assert.equal(adminSection("unknown"), "dashboard");
+  for (const section of ["buyers", "brokers", "verification", "properties", "reports", "tourLogs", "profile"] as const) {
+    const href = adminHref(section);
+    const destination = afterLogin("admin", new URL(loginFor(href), "https://libot.software").search);
+    assert.equal(destination, href);
+    assert.equal(adminSection(new URL(destination, "https://libot.software").searchParams.get("section")), section);
+  }
 });

@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { onAuthStateChanged, signOut, User as FirebaseUser } from "firebase/auth";
 import {
   collection,
@@ -47,7 +48,7 @@ import TourLogMonitor from "@/components/TourLogMonitor";
 import WorkspaceFrame from "@/components/WorkspaceFrame";
 import styles from "./dashboard.module.css";
 
-type AdminSection = "dashboard" | "buyers" | "brokers" | "verification" | "properties" | "reports" | "tourLogs" | "profile";
+import { adminHref, adminSection, type AdminSection } from "@/lib/admin-navigation";
 type VerificationStatus = "pending" | "verified" | "rejected";
 
 type AdminNotification = {
@@ -176,8 +177,12 @@ const displayName = (user: PlatformUser) =>
 const brokerStatus = (broker: PlatformUser): VerificationStatus => broker.verificationStatus ?? "pending";
 
 export default function AdminPage() {
+  return <Suspense fallback={<p role="status">Loading dashboard...</p>}><AdminWorkspace /></Suspense>;
+}
+
+function AdminWorkspace() {
   const router = useRouter();
-  const [section, setSection] = useState<AdminSection>("dashboard");
+  const section = adminSection(useSearchParams().get("section"));
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const [admin, setAdmin] = useState<PlatformUser | null>(null);
@@ -501,11 +506,15 @@ export default function AdminPage() {
     );
   }
 
-  const selectSection = (nextSection: AdminSection) => {
-    setSection(nextSection);
+  const clearNavigationState = () => {
     setSidebarOpen(false);
     setSearch("");
     setActionError("");
+  };
+
+  const selectSection = (nextSection: AdminSection) => {
+    clearNavigationState();
+    router.push(adminHref(nextSection));
   };
 
   const saveReadNotifications = (ids: string[]) => {
@@ -533,10 +542,10 @@ export default function AdminPage() {
 
   return (
     <WorkspaceFrame label="Admin workspace" home="/admin" navigation={(close) => navigation.map(({ id, label, icon: Icon }) => (
-      <button key={id} type="button" aria-current={section === id ? "page" : undefined} className="workspace-link" onClick={() => { selectSection(id); close?.(); window.scrollTo(0, 0); }}>
+      <Link key={id} href={adminHref(id)} aria-current={section === id ? "page" : undefined} className="workspace-link" onClick={() => { clearNavigationState(); close?.(); window.scrollTo(0, 0); }}>
         <Icon size={18} aria-hidden="true" /> {label}
         {id === "verification" && pendingBrokers.length > 0 && <span aria-label={pendingBrokers.length + " pending"} className="ml-auto rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700">{pendingBrokers.length}</span>}
-      </button>
+      </Link>
     ))}>
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <main>
