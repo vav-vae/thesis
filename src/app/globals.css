@@ -534,7 +534,7 @@ body:has(.workspace-dialog[open], .property-comparison[open]) { overflow: hidden
 
 @media (min-width: 1024px) {
   .auth-layout { grid-template-columns: 1.1fr 1fr; padding: 16px; gap: 16px; }
-  .auth-backdrop { display: flex; min-height: calc(100svh - 32px); flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 3rem; border-radius: var(--radius-card); padding: clamp(2rem, 4vw, 4rem); background: linear-gradient(180deg, rgb(3 19 25 / 62%), transparent 42%, rgb(3 19 25 / 86%)), #102f2d url("/background.png") 22% center / cover; color: #fff; }
+  .auth-backdrop { display: flex; min-height: calc(100svh - 32px); flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 3rem; border-radius: var(--radius-card); padding: clamp(2rem, 4vw, 4rem); background: linear-gradient(180deg, rgb(3 19 25 / 62%), transparent 42%, rgb(3 19 25 / 86%)), #102f2d url("/background.webp") 22% center / cover; color: #fff; }
   .auth-backdrop-copy p:first-child { max-width: 13ch; font: 400 clamp(2.5rem, 4.5vw, 4.5rem)/1.02 Georgia, "Times New Roman", serif; letter-spacing: -0.045em; }
   .auth-backdrop-copy p + p { margin-top: 0.85rem; color: #e2efeb; }
   .auth-main { padding: 1rem clamp(2rem, 5vw, 5rem); }
