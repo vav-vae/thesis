@@ -132,7 +132,7 @@ export default function LoginPage() {
     <div className="auth-layout">
       <AuthBackdrop showTour />
       <main className="auth-main">
-        <div className="auth-topline"><Link href="/" className="auth-mobile-brand"><AppLogo className="h-10 w-10 object-contain" alt="" /><span>LiBot</span></Link><ThemeToggle /></div>
+        <div className="auth-topline"><Link prefetch={false} href="/" className="auth-mobile-brand"><AppLogo className="h-10 w-10 object-contain" alt="" /><span>LiBot</span></Link><ThemeToggle /></div>
         <div className="auth-form-wrap">
           <h1 className="auth-title">Sign in to LiBot</h1>
           <p className="mb-5 mt-2 text-slate-600 sm:mb-8 sm:mt-3">Access your account to continue.</p>
@@ -199,14 +199,14 @@ export default function LoginPage() {
           </form>
           <div className="mt-8 border-t border-slate-100 pt-7 text-center">
             <p className="text-sm text-slate-600">
-              New to LiBot? <Link href="/register/choose" onClick={(event) => {
+              New to LiBot? <Link prefetch={false} href="/register/choose" onClick={(event) => {
                 if (new URLSearchParams(window.location.search).get("study") === "1") {
                   event.preventDefault();
                   router.push("/register?role=buyer&study=1");
                 }
               }} className="font-semibold text-slate-900 hover:underline">Create an account</Link>
             </p>
-            <Link href="/install" className="mt-5 inline-block text-xs text-slate-500 hover:underline">Install LiBot</Link>
+            <Link prefetch={false} href="/install" className="mt-5 inline-block text-xs text-slate-500 hover:underline">Install LiBot</Link>
           </div>
         </div>
       </main>

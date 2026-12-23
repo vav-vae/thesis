@@ -23,7 +23,9 @@ export const auth = getAuth(app);
 // Analytics is optional and browser-only. Keep it out of server rendering and
 // the critical Firebase bundle used by authentication and Firestore.
 if (typeof window !== "undefined") {
-  void import("firebase/analytics").then(async ({ getAnalytics, isSupported }) => {
+  const startAnalytics = () => void import("firebase/analytics").then(async ({ getAnalytics, isSupported }) => {
     if (await isSupported()) getAnalytics(app);
   }).catch(() => undefined);
+  if (document.readyState === "complete") startAnalytics();
+  else window.addEventListener("load", startAnalytics, { once: true });
 }

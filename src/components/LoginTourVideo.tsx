@@ -9,11 +9,13 @@ export default function LoginTourVideo() {
   useEffect(() => {
     const query = window.matchMedia("(min-width: 1024px) and (prefers-reduced-motion: no-preference)");
     const connection = (navigator as Navigator & { connection?: EventTarget & { saveData?: boolean } }).connection;
-    const sync = () => setEnabled(query.matches && !connection?.saveData);
+    const sync = () => setEnabled(document.readyState === "complete" && query.matches && !connection?.saveData);
+    window.addEventListener("load", sync, { once: true });
     sync();
     query.addEventListener("change", sync);
     connection?.addEventListener("change", sync);
     return () => {
+      window.removeEventListener("load", sync);
       query.removeEventListener("change", sync);
       connection?.removeEventListener("change", sync);
     };
