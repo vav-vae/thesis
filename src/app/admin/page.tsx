@@ -30,7 +30,7 @@ import {
   Flag,
   LoaderCircle,
   LogOut,
-  Menu,
+  ChevronDown,
   Pencil,
   Search,
   Save,
@@ -560,7 +560,7 @@ function AdminWorkspace() {
           </div>
           <button type="button" aria-label={loadingData ? "Refreshing" : "Refresh"} onClick={loadPlatformData} disabled={loadingData} className="ml-1 flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50 sm:ml-3 sm:px-4"><RefreshCw size={17} aria-hidden="true" className="sm:hidden" /><span className="hidden sm:inline">{loadingData ? "Refreshing..." : "Refresh"}</span></button>
           <div ref={accountMenuRef} className="relative ml-1 sm:ml-3">
-            <button type="button" aria-label="Account menu" aria-expanded={sidebarOpen} aria-controls="admin-account-menu" onClick={() => setSidebarOpen((open) => !open)} className="flex h-11 min-w-11 items-center justify-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-2.5 text-slate-700 hover:bg-slate-100"><CircleUserRound size={18} /><Menu size={19} className="hidden sm:block" /></button>
+            <button type="button" aria-label="Account menu" aria-expanded={sidebarOpen} aria-controls="admin-account-menu" onClick={() => setSidebarOpen((open) => !open)} className="flex h-11 min-w-11 items-center justify-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-2.5 text-slate-700 hover:bg-slate-100"><CircleUserRound size={18} /><ChevronDown size={16} aria-hidden="true" className={sidebarOpen ? "rotate-180" : undefined} /></button>
             {sidebarOpen && <nav id="admin-account-menu" aria-label="Admin account" className="absolute right-0 top-[calc(100%+0.75rem)] z-50 max-h-[calc(100dvh-6rem)] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-2xl">
               <div className="border-b border-slate-100 px-3 py-3"><p className="truncate text-sm font-semibold">{admin ? displayName(admin) : "Administrator"}</p><p className="mt-0.5 truncate text-xs text-slate-500">{admin?.email}</p></div>
               <div className="border-t border-slate-100 pt-2"><button type="button" onClick={handleSignOut} disabled={signingOut} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-60"><LogOut size={18} />{signingOut ? "Signing out…" : "Sign out"}</button></div>
