@@ -1,4 +1,5 @@
 import Link from "next/link";
+import HomeLink from "@/components/HomeLink";
 import AppLogo from "@/components/AppLogo";
 import AuthBackdrop from "@/components/AuthBackdrop";
 import { Building2, House } from "lucide-react";
@@ -14,7 +15,7 @@ export default function RegisterChoosePage() {
     <div className="auth-layout">
       <AuthBackdrop />
       <main className="auth-main">
-        <div className="auth-topline"><Link href="/" className="auth-mobile-brand"><AppLogo className="h-10 w-10 object-contain" alt="" /><span>LiBot</span></Link><ThemeToggle /></div>
+        <div className="auth-topline"><HomeLink className="auth-mobile-brand"><AppLogo className="h-10 w-10 object-contain" alt="" /><span>LiBot</span></HomeLink><ThemeToggle /></div>
         <div className="auth-form-wrap">
           <h1 className="auth-title">Create an account</h1>
           <p className="mt-3 text-slate-600">Choose how you’ll use LiBot.</p>

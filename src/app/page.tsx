@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import HomeLink from "@/components/HomeLink";
+import { useNavigationRole } from "@/components/AccountStatusGuard";
 import { useRouter } from "next/navigation";
 import { House, MapPin, PlayCircle, Search } from "lucide-react";
 import { isRemoteImageUrl } from "@/lib/cloudinary";
@@ -17,6 +19,7 @@ import type { Featured } from "@/lib/featured-properties";
 
 export default function HomePage() {
   const router = useRouter();
+  const role = useNavigationRole();
   const [location, setLocation] = useState("");
   const [type, setType] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
@@ -56,15 +59,17 @@ export default function HomePage() {
     <div className={styles.page}>
       <a href="#home-content" className="skip-link">Skip to content</a>
       <header className={styles.header}>
-        <Link href="/" className={styles.brand}><AppLogo alt="" />LiBot</Link>
+        <HomeLink className={styles.brand}><AppLogo alt="" />LiBot</HomeLink>
         <nav aria-label="Explore" className={styles.navigation}>
           <Link prefetch={false} href="/buyer/properties">Properties</Link>
           <Link prefetch={false} href="/buyer/properties?tour=1">Virtual tours</Link>
         </nav>
         <div className={styles.actions}>
           <ThemeToggle />
-          <Link href="/login" className={styles.signIn}>Sign in</Link>
-          <Link href="/register/choose" className="ui-button ui-button-primary">Get started</Link>
+          {role ? <HomeLink className="ui-button ui-button-primary">Dashboard</HomeLink> : role === null && <>
+            <Link href="/login" className={styles.signIn}>Sign in</Link>
+            <Link href="/register/choose" className="ui-button ui-button-primary">Get started</Link>
+          </>}
         </div>
       </header>
 

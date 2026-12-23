@@ -2,6 +2,8 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import HomeLink from "@/components/HomeLink";
+import { useNavigationRole } from "@/components/AccountStatusGuard";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   collection,
@@ -34,7 +36,7 @@ import SafeImage from "@/components/SafeImage";
 import AppLogo from "@/components/AppLogo";
 import { ThemeToggle } from "@/components/ThemeController";
 import { PROPERTY_TYPES } from "@/lib/propertyAmenities";
-import { canAccessRole } from "@/lib/role-access";
+import { loginFor, roleHome } from "@/lib/role-access";
 import { matchesLocation, matchesPropertySearch } from "@/lib/property-search";
 import { isPublishedTour } from "@/lib/published-tour";
 import { loadTourSummaries } from "@/lib/tour-summaries";
@@ -81,7 +83,7 @@ function BuyerPropertiesContent() {
   const [loadError, setLoadError] = useState(false);
   const [tourError, setTourError] = useState(false);
   const [loadVersion, setLoadVersion] = useState(0);
-  const [buyerAccount, setBuyerAccount] = useState(false);
+  const role = useNavigationRole();
   const { favorites, toggleFavorite, isUpdating, error: favoriteError } = useBuyerFavorites();
   const [sortBy, setSortBy] = useState<"tours-first" | "newest" | "price-low" | "price-high">("tours-first");
   const [showFilters, setShowFilters] = useState(false);
@@ -118,7 +120,6 @@ function BuyerPropertiesContent() {
     let request = 0;
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       const current = ++request;
-      if (!user) setBuyerAccount(false);
       try {
         const [propertySnapshot, profileSnapshot, tourSnapshot] = await Promise.all([
           getDocs(collection(db, "properties")),
@@ -165,7 +166,6 @@ function BuyerPropertiesContent() {
         setTourError(tourSnapshot === null);
         setTourPropertyIds(new Set((tourSnapshot ?? []).filter(isPublishedTour).map((item) => String(item.propertyId))));
         const account = profileSnapshot?.data();
-        setBuyerAccount(canAccessRole("buyer", account ?? {}));
         const discovery = account?.settings?.discovery;
         if (discovery && !searchEdited.current && !window.location.search) {
           updateFilters({
@@ -258,10 +258,12 @@ function BuyerPropertiesContent() {
       <main>
         <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
           <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
-            <Link href={buyerAccount ? "/buyer" : "/"} className="flex shrink-0 items-center gap-2 text-lg font-bold"><AppLogo alt="" className="h-9 w-9" />LiBot</Link>
-            <div className="flex items-center gap-2">
-              <ThemeToggle />
-              {buyerAccount ? <><NotificationCenter audience="buyer" /><BuyerAccountMenu onSignOut={handleSignOut} signingOut={signingOut} /></> : <Link href="/login" className="ui-button ui-button-secondary">Sign in</Link>}
+            {role !== "buyer" && <HomeLink className="flex shrink-0 items-center gap-2 text-lg font-bold"><AppLogo alt="" className="h-9 w-9" />LiBot</HomeLink>}
+            <div className="ml-auto flex items-center gap-2">
+              {role !== "buyer" && <ThemeToggle />}
+              {role === "buyer" ? <><NotificationCenter audience="buyer" /><BuyerAccountMenu onSignOut={handleSignOut} signingOut={signingOut} /></>
+                : role ? <Link href={roleHome(role)} className="ui-button ui-button-secondary">Dashboard</Link>
+                : role === null && <Link href={loginFor("/buyer/properties" + (searchParams.size ? "?" + searchParams.toString() : ""))} className="ui-button ui-button-secondary">Sign in</Link>}
             </div>
           </div>
         </header>

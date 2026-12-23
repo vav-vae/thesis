@@ -49,11 +49,12 @@ export default function RootLayout({
   return (
     <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning>
       <body className="antialiased">
-        <AccountStatusGuard />
-        <ThemeController>
-          {children}
-          <SiteFooter />
-        </ThemeController>
+        <AccountStatusGuard>
+          <ThemeController>
+            {children}
+            <SiteFooter />
+          </ThemeController>
+        </AccountStatusGuard>
         <PwaRegister />
       </body>
     </html>

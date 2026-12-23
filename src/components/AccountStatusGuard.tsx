@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { navigationRole, type AccountRole } from "@/lib/role-access";
 import { onIdTokenChanged, signOut, User } from "firebase/auth";
 import { auth } from "@/lib/firebase-auth";
 import { rememberSessionNotice, type SessionNotice } from "@/lib/session-notice";
@@ -9,7 +10,12 @@ import { rememberSessionNotice, type SessionNotice } from "@/lib/session-notice"
 // used as a session deadline. `authTime` remains tied to the original sign-in.
 const SESSION_MAX_AGE_MS = 8 * 60 * 60 * 1000;
 
-export default function AccountStatusGuard() {
+// undefined = restoring auth, null = public navigation.
+const NavigationRole = createContext<AccountRole | null | undefined>(undefined);
+export function useNavigationRole() { return useContext(NavigationRole); }
+
+export default function AccountStatusGuard({ children }: { children: ReactNode }) {
+  const [role, setRole] = useState<AccountRole | null>();
   useEffect(() => {
     let stopUserDocument = () => {};
     let expiryTimer: number | undefined;
@@ -77,20 +83,27 @@ export default function AccountStatusGuard() {
       clearExpiryTimer();
       stopUserDocument();
       stopUserDocument = () => {};
+      if (disposed) return;
+      setRole(user ? undefined : null);
       if (!user) return;
 
       void scheduleSessionExpiry(user, check);
 
       void import("@/lib/account-document").then(({ accountDocument, onSnapshot }) => {
         if (!isCurrentCheck(user, check) || endingSession) return;
-        stopUserDocument = onSnapshot(accountDocument(user.uid), async (snapshot) => {
-          if (!isCurrentCheck(user, check) || endingSession || snapshot.data()?.accountStatus !== "inactive") return;
+        stopUserDocument = onSnapshot(accountDocument(user.uid), { includeMetadataChanges: true }, async (snapshot) => {
+          if (!isCurrentCheck(user, check) || endingSession) return;
+          if (snapshot.metadata.fromCache && !snapshot.exists()) return;
+          const account = snapshot.data();
+          setRole(navigationRole(account));
+          if (account?.accountStatus !== "inactive") return;
           try {
             await signOut(auth);
           } finally {
             window.location.replace("/login?reason=deactivated");
           }
         }, (error) => {
+          if (isCurrentCheck(user, check)) setRole(null);
           console.error("Unable to monitor account status:", error);
         });
       }).catch(() => void endSession(user, check, "session-unverified"));
@@ -104,5 +117,5 @@ export default function AccountStatusGuard() {
     };
   }, []);
 
-  return null;
+  return <NavigationRole.Provider value={role}>{children}</NavigationRole.Provider>;
 }

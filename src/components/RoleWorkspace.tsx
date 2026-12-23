@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CalendarDays, Compass, Heart, House, Images, LayoutDashboard, MessageSquare, Settings, UserRound, Video } from "lucide-react";
 import WorkspaceFrame from "@/components/WorkspaceFrame";
+import { useNavigationRole } from "@/components/AccountStatusGuard";
 import { isPublicBuyerListing } from "@/lib/role-access";
 
 const workspaces = {
@@ -37,13 +38,14 @@ const workspaces = {
 
 export default function RoleWorkspace({ role, children }: { role: keyof typeof workspaces; children: ReactNode }) {
   const pathname = usePathname();
-  if (role === "buyer" && isPublicBuyerListing(pathname)) return children;
+  const accountRole = useNavigationRole();
+  const standalone = role === "buyer" && isPublicBuyerListing(pathname) && accountRole !== "buyer";
 
   const { label, links } = workspaces[role];
   const home = `/${role}`;
 
   return (
-    <WorkspaceFrame key={pathname} label={label} home={home} navigation={(close) => links.map(({ href, label, icon: Icon, ...item }) => {
+    <WorkspaceFrame standalone={standalone} key={pathname} label={label} home={home} navigation={(close) => links.map(({ href, label, icon: Icon, ...item }) => {
       const exact = pathname === href;
       const active = exact || (href !== home && pathname.startsWith(`${href}/`)) || ("related" in item && item.related?.includes(pathname));
       return (

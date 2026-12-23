@@ -6,6 +6,7 @@ import { Suspense, use } from "react";
 import Link from "next/link";
 import OfferAmountInput from "@/components/OfferAmountInput";
 import { useEffect, useRef, useState } from "react";
+import { loginFor } from "@/lib/role-access";
 import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 
@@ -344,7 +345,7 @@ export default function PropertyDetailsPage({
     const buyer = auth.currentUser;
     const amount = Number(offerAmount);
     if (!buyer) {
-      router.push("/login");
+      router.push(loginFor(window.location.pathname + window.location.search));
       return;
     }
     if (!property.brokerId) {
@@ -396,7 +397,7 @@ export default function PropertyDetailsPage({
     const buyer = auth.currentUser;
     const requestedDate = new Date(scheduleAt);
     const durationMinutes = Number(scheduleDuration);
-    if (!buyer) { router.push("/login"); return; }
+    if (!buyer) { router.push(loginFor(window.location.pathname + window.location.search)); return; }
     if (!property.brokerId) { setScheduleError("This property does not have an assigned broker."); return; }
     if (property.availabilityStatus && property.availabilityStatus !== "available") { setScheduleError(`This property is currently ${property.availabilityStatus}.`); return; }
     if (!scheduleAt || Number.isNaN(requestedDate.getTime()) || requestedDate.getTime() <= Date.now()) { setScheduleError("Choose a future date and time."); return; }

@@ -5,25 +5,28 @@ import { usePathname, useRouter } from "next/navigation";
 import { onAuthStateChanged } from "firebase/auth";
 import { doc, onSnapshot } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
-import { canAccessRole, isPublicBuyerListing, roleHome, type AccountRole } from "@/lib/role-access";
+import { canAccessRole, isPublicBuyerListing, loginFor, roleHome, type AccountRole } from "@/lib/role-access";
 
 export default function RoleGuard({ role, children }: { role: AccountRole; children: ReactNode }) {
-  const router = useRouter();
   const pathname = usePathname();
+  if (role === "buyer" && isPublicBuyerListing(pathname)) return children;
+  return <ProtectedWorkspace role={role}>{children}</ProtectedWorkspace>;
+}
+
+function ProtectedWorkspace({ role, children }: { role: AccountRole; children: ReactNode }) {
+  const router = useRouter();
   const [access, setAccess] = useState<{ uid: string; allowed: boolean; error?: boolean } | null>(null);
-  // Listings remain public; personal buyer pages require the buyer role.
-  const publicListing = role === "buyer" && isPublicBuyerListing(pathname);
 
   useEffect(() => {
-    if (publicListing) return;
     let disposed = false;
     let stopProfile = () => {};
     let generation = 0;
     const stopAuth = onAuthStateChanged(auth, (user) => {
+      if (disposed) return;
       const current = ++generation;
       stopProfile();
       setAccess(null);
-      if (!user) { router.replace("/login"); return; }
+      if (!user) { router.replace(loginFor(window.location.pathname + window.location.search + window.location.hash)); return; }
       stopProfile = onSnapshot(doc(db, "users", user.uid), { includeMetadataChanges: true }, (snapshot) => {
         if (disposed || current !== generation || snapshot.metadata.fromCache) return;
         const account = snapshot.data() ?? {};
@@ -35,9 +38,9 @@ export default function RoleGuard({ role, children }: { role: AccountRole; child
       });
     });
     return () => { disposed = true; stopProfile(); stopAuth(); };
-  }, [publicListing, role, router]);
+  }, [role, router]);
 
-  if (publicListing || (access?.allowed && access.uid === auth.currentUser?.uid)) return children;
+  if (access?.allowed && access.uid === auth.currentUser?.uid) return children;
   return <main className="flex min-h-screen items-center justify-center bg-slate-50 p-6 text-slate-700">
     {access?.error ? <div role="alert" className="text-center"><p>Unable to verify your account access.</p><button type="button" onClick={() => window.location.reload()} className="mt-4 rounded-xl bg-teal-800 px-5 py-3 text-white">Try again</button></div> : <p role="status">Checking account access…</p>}
   </main>;

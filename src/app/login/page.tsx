@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -9,6 +9,9 @@ import {
   signOut,
 } from "firebase/auth";
 import { auth } from "@/lib/firebase-auth";
+import { useNavigationRole } from "@/components/AccountStatusGuard";
+import { afterLogin } from "@/lib/role-access";
+import HomeLink from "@/components/HomeLink";
 import AppLogo from "@/components/AppLogo";
 import { consumeSessionNotice } from "@/lib/session-notice";
 import AuthBackdrop from "@/components/AuthBackdrop";
@@ -17,6 +20,8 @@ import { Eye, EyeOff } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
+  const role = useNavigationRole();
+  const signingIn = useRef(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -48,6 +53,12 @@ export default function LoginPage() {
     return () => window.clearTimeout(timer);
   }, []);
 
+  useEffect(() => {
+    if (role && !signingIn.current && !new URLSearchParams(window.location.search).has("reason")) {
+      router.replace(afterLogin(role, window.location.search));
+    }
+  }, [role, router]);
+
   const login = async () => {
     setError("");
     setNotice("");
@@ -63,6 +74,7 @@ export default function LoginPage() {
     }
 
     try {
+      signingIn.current = true;
       setLoading(true);
 
       const userCredential =
@@ -85,14 +97,7 @@ export default function LoginPage() {
         return;
       }
 
-      if (userData?.role === "admin") {
-        router.push("/admin");
-      } else if (userData?.role === "broker") {
-        router.push("/broker");
-      } else {
-        router.push(new URLSearchParams(window.location.search).get("study") === "1" ? "/survey" : "/buyer");
-      }
-
+      router.replace(afterLogin(userData?.role, window.location.search));
     } catch (error: unknown) {
       const code = typeof error === "object" && error && "code" in error ? String(error.code) : "";
       setError(
@@ -105,6 +110,7 @@ export default function LoginPage() {
               : "We could not sign you in. Please try again."
       );
     } finally {
+      signingIn.current = false;
       setLoading(false);
     }
   };
@@ -132,7 +138,7 @@ export default function LoginPage() {
     <div className="auth-layout">
       <AuthBackdrop showTour />
       <main className="auth-main">
-        <div className="auth-topline"><Link prefetch={false} href="/" className="auth-mobile-brand"><AppLogo className="h-10 w-10 object-contain" alt="" /><span>LiBot</span></Link><ThemeToggle /></div>
+        <div className="auth-topline"><HomeLink className="auth-mobile-brand"><AppLogo className="h-10 w-10 object-contain" alt="" /><span>LiBot</span></HomeLink><ThemeToggle /></div>
         <div className="auth-form-wrap">
           <h1 className="auth-title">Sign in to LiBot</h1>
           <p className="mb-5 mt-2 text-slate-600 sm:mb-8 sm:mt-3">Access your account to continue.</p>
