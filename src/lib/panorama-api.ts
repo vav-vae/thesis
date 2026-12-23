@@ -1,4 +1,4 @@
-import { auth } from "@/lib/firebase";
+import { auth } from "@/lib/firebase-auth";
 import { backendUrl } from "./backend-url";
 import { HttpResponseError, readJsonResponse } from "./http-response";
 import { readProgressStream } from "./progress-stream";

@@ -2,9 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
-import { doc, getDoc } from "firebase/firestore";
 import { Camera, LoaderCircle } from "lucide-react";
-import { auth, db } from "@/lib/firebase";
+import { auth } from "@/lib/firebase-auth";
 import { canAccessRole } from "@/lib/role-access";
 import { HttpResponseError } from "@/lib/http-response";
 import { CAPTURE_STEPS, RECOMMENDED_CAPTURE_IMAGES, captureStepId, type CaptureStepId, type CaptureView } from "@/lib/capture-guide";
@@ -28,7 +27,8 @@ export default function SurveyCapture() {
       setAccount(null);
       if (!user) { setAccount({}); return; }
       try {
-        const profile = (await getDoc(doc(db, "users", user.uid))).data();
+        const { getDoc, accountDocument } = await import("@/lib/account-document");
+        const profile = (await getDoc(accountDocument(user.uid))).data();
         if (revision !== current) return;
         setAccount(profile && canAccessRole("buyer", profile) ? { uid: user.uid }
           : { error: "This study uses an active buyer account. Sign out to switch accounts." });

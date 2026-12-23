@@ -8,14 +8,7 @@ import {
   signInWithEmailAndPassword,
   signOut,
 } from "firebase/auth";
-import {
-  doc,
-  getDoc,
-} from "firebase/firestore";
-import {
-  auth,
-  db,
-} from "@/lib/firebase";
+import { auth } from "@/lib/firebase-auth";
 import AppLogo from "@/components/AppLogo";
 import { consumeSessionNotice } from "@/lib/session-notice";
 import AuthBackdrop from "@/components/AuthBackdrop";
@@ -81,10 +74,8 @@ export default function LoginPage() {
 
       const user = userCredential.user;
 
-      const userDoc =
-        await getDoc(
-          doc(db, "users", user.uid)
-        );
+      const { getDoc, accountDocument } = await import("@/lib/account-document");
+      const userDoc = await getDoc(accountDocument(user.uid));
 
       const userData = userDoc.data();
 

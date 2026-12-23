@@ -2,8 +2,7 @@
 
 import { useEffect } from "react";
 import { onIdTokenChanged, signOut, User } from "firebase/auth";
-import { doc, onSnapshot } from "firebase/firestore";
-import { auth, db } from "@/lib/firebase";
+import { auth } from "@/lib/firebase-auth";
 import { rememberSessionNotice, type SessionNotice } from "@/lib/session-notice";
 
 // Firebase refreshes ID tokens automatically, so a token's `exp` cannot be
@@ -82,16 +81,19 @@ export default function AccountStatusGuard() {
 
       void scheduleSessionExpiry(user, check);
 
-      stopUserDocument = onSnapshot(doc(db, "users", user.uid), async (snapshot) => {
-        if (!isCurrentCheck(user, check) || endingSession || snapshot.data()?.accountStatus !== "inactive") return;
-        try {
-          await signOut(auth);
-        } finally {
-          window.location.replace("/login?reason=deactivated");
-        }
-      }, (error) => {
-        console.error("Unable to monitor account status:", error);
-      });
+      void import("@/lib/account-document").then(({ accountDocument, onSnapshot }) => {
+        if (!isCurrentCheck(user, check) || endingSession) return;
+        stopUserDocument = onSnapshot(accountDocument(user.uid), async (snapshot) => {
+          if (!isCurrentCheck(user, check) || endingSession || snapshot.data()?.accountStatus !== "inactive") return;
+          try {
+            await signOut(auth);
+          } finally {
+            window.location.replace("/login?reason=deactivated");
+          }
+        }, (error) => {
+          console.error("Unable to monitor account status:", error);
+        });
+      }).catch(() => void endSession(user, check, "session-unverified"));
     });
 
     return () => {

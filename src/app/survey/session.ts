@@ -1,4 +1,4 @@
-import { auth } from "@/lib/firebase";
+import { auth } from "@/lib/firebase-auth";
 import { panoramaApiFetch, panoramaApiError } from "@/lib/panorama-api";
 import { liveFrameSize } from "@/lib/live-frame";
 

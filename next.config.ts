@@ -90,6 +90,10 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
+      ...["/icons/:file*", "/background.webp", "/new-backround.mp4", "/survey/live-capture.mp4"].map(source => ({
+        source,
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }],
+      })),
       {
         source: "/sw.js",
         headers: [

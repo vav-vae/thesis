@@ -3,22 +3,17 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { collection, getDocs, query, where } from "firebase/firestore";
 import { House, MapPin, PlayCircle, Search } from "lucide-react";
-import { db } from "@/lib/firebase";
 import { isRemoteImageUrl } from "@/lib/cloudinary";
 import Image from "next/image";
 import SafeImage from "@/components/SafeImage";
 import AppLogo from "@/components/AppLogo";
 import Skeleton from "@/components/Skeleton";
 import { ThemeToggle } from "@/components/ThemeController";
-import { isPublishedTour } from "@/lib/published-tour";
-import { loadTourSummaries } from "@/lib/tour-summaries";
-import { isBrowsableProperty } from "@/lib/property-visibility";
 import { PROPERTY_TYPES } from "@/lib/propertyAmenities";
 import styles from "./home.module.css";
 
-type Featured = { id: string; title?: string; location?: string; price?: string; image?: string };
+import type { Featured } from "@/lib/featured-properties";
 
 export default function HomePage() {
   const router = useRouter();
@@ -33,22 +28,9 @@ export default function HomePage() {
     let cancelled = false;
     async function load() {
       try {
-        const [tours, properties] = await Promise.all([
-          loadTourSummaries(String(db.app.options.projectId)),
-          getDocs(collection(db, "properties")),
-        ]);
-        const ids = new Set(tours.filter(isPublishedTour).map((item) => String(item.propertyId)));
-        const listings = properties.docs.filter((item) => isBrowsableProperty(item.data()) && ids.has(item.id)).slice(0, 3).map((item) => ({ id: item.id, ...item.data() } as Featured));
-        const covers = await Promise.all(listings.map(async (item) => {
-          if (isRemoteImageUrl(item.image)) return item;
-          try {
-            const rooms = await getDocs(query(collection(db, "roomImages"), where("propertyId", "==", item.id)));
-            const image = rooms.docs.flatMap((room) => room.data().imageUrls ?? []).find(isRemoteImageUrl);
-            return { ...item, image };
-          } catch {
-            return item;
-          }
-        }));
+        const response = await fetch("/api/featured", { signal: AbortSignal.timeout(15000) });
+        if (!response.ok) throw new Error("Featured listings unavailable");
+        const covers: Featured[] = await response.json();
         if (!cancelled) setFeatured(covers);
       } catch (error) {
         console.error("Unable to load featured tours:", error);

@@ -35,7 +35,7 @@ export const metadata: Metadata = {
     googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 },
   },
   manifest: "/manifest.webmanifest",
-  icons: { icon: "/LiBot_Logo.svg", shortcut: "/LiBot_Logo.svg" },
+  icons: { icon: "/icons/brand-144.webp", shortcut: "/icons/brand-144.webp" },
   appleWebApp: { capable: true, title: "LiBot", statusBarStyle: "default" as const },
 };
 
