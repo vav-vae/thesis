@@ -780,6 +780,18 @@ html.dark ::-webkit-scrollbar-thumb { background: #315b60; }
   color: var(--color-text);
 }
 .action-dialog::backdrop { background: rgb(5 25 24 / 0.60); }
-body:has(.action-dialog[open]) { overflow: hidden; }
+body:has(.action-dialog[open], .listing-media[open]) { overflow: hidden; }
+.listing-media {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overscroll-behavior: contain;
+}
 .action-dialog button[aria-label^="Close"] { min-width: 44px; min-height: 44px; display: grid; place-items: center; }
 .action-dialog form > div:last-child { flex-wrap: wrap; }

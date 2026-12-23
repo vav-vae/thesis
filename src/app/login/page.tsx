@@ -60,6 +60,7 @@ export default function LoginPage() {
   }, [role, router]);
 
   const login = async () => {
+    if (signingIn.current) return;
     setError("");
     setNotice("");
     setSessionMessage("");
@@ -73,6 +74,7 @@ export default function LoginPage() {
       return;
     }
 
+    let redirecting = false;
     try {
       signingIn.current = true;
       setLoading(true);
@@ -97,7 +99,16 @@ export default function LoginPage() {
         return;
       }
 
-      router.replace(afterLogin(userData?.role, window.location.search));
+      const destination = afterLogin(userData?.role, window.location.search);
+      if (destination.startsWith("/login")) {
+        await signOut(auth);
+        setError("Could not verify your account. Please try again.");
+        return;
+      }
+      router.replace(destination);
+      // The profile listener can resolve before navigation commits.
+      // Keep this submission in charge of the redirect until unmount.
+      redirecting = true;
     } catch (error: unknown) {
       const code = typeof error === "object" && error && "code" in error ? String(error.code) : "";
       setError(
@@ -110,8 +121,10 @@ export default function LoginPage() {
               : "We could not sign you in. Please try again."
       );
     } finally {
-      signingIn.current = false;
-      setLoading(false);
+      if (!redirecting) {
+        signingIn.current = false;
+        setLoading(false);
+      }
     }
   };
 

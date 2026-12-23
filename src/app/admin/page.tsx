@@ -45,6 +45,7 @@ import { auth, db } from "@/lib/firebase";
 import { isRemoteImageUrl, uploadImageToCloudinary } from "@/lib/cloudinary";
 import SafeImage from "@/components/SafeImage";
 import TourLogMonitor from "@/components/TourLogMonitor";
+import { useDisclosure } from "@/hooks/useDisclosure";
 import WorkspaceFrame from "@/components/WorkspaceFrame";
 import styles from "./dashboard.module.css";
 
@@ -183,8 +184,7 @@ export default function AdminPage() {
 function AdminWorkspace() {
   const router = useRouter();
   const section = adminSection(useSearchParams().get("section"));
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const accountMenuRef = useRef<HTMLDivElement>(null);
+  const { open: sidebarOpen, setOpen: setSidebarOpen, root: accountMenuRef, trigger: accountTrigger } = useDisclosure();
   const [admin, setAdmin] = useState<PlatformUser | null>(null);
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [users, setUsers] = useState<PlatformUser[]>([]);
@@ -478,17 +478,6 @@ function AdminWorkspace() {
     }
   };
 
-  useEffect(() => {
-    if (!sidebarOpen) return;
-    const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !accountMenuRef.current?.contains(event.target)) setSidebarOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setSidebarOpen(false); };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
-    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
-  }, [sidebarOpen]);
-
   if (authorized === null || (authorized && loadingData && !admin)) {
     return <div className="flex min-h-screen items-center justify-center bg-slate-50"><LoaderCircle className="animate-spin text-slate-700" size={38} /></div>;
   }
@@ -560,7 +549,7 @@ function AdminWorkspace() {
           </div>
           <button type="button" aria-label={loadingData ? "Refreshing" : "Refresh"} onClick={loadPlatformData} disabled={loadingData} className="ml-1 flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50 sm:ml-3 sm:px-4"><RefreshCw size={17} aria-hidden="true" className="sm:hidden" /><span className="hidden sm:inline">{loadingData ? "Refreshing..." : "Refresh"}</span></button>
           <div ref={accountMenuRef} className="relative ml-1 sm:ml-3">
-            <button type="button" aria-label="Account menu" aria-expanded={sidebarOpen} aria-controls="admin-account-menu" onClick={() => setSidebarOpen((open) => !open)} className="flex h-11 min-w-11 items-center justify-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-2.5 text-slate-700 hover:bg-slate-100"><CircleUserRound size={18} /><ChevronDown size={16} aria-hidden="true" className={sidebarOpen ? "rotate-180" : undefined} /></button>
+            <button ref={accountTrigger} type="button" aria-label="Account menu" aria-expanded={sidebarOpen} aria-controls="admin-account-menu" onClick={() => setSidebarOpen((open) => !open)} className="flex h-11 min-w-11 items-center justify-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-2.5 text-slate-700 hover:bg-slate-100"><CircleUserRound size={18} /><ChevronDown size={16} aria-hidden="true" className={sidebarOpen ? "rotate-180" : undefined} /></button>
             {sidebarOpen && <nav id="admin-account-menu" aria-label="Admin account" className="absolute right-0 top-[calc(100%+0.75rem)] z-50 max-h-[calc(100dvh-6rem)] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-2xl">
               <div className="border-b border-slate-100 px-3 py-3"><p className="truncate text-sm font-semibold">{admin ? displayName(admin) : "Administrator"}</p><p className="mt-0.5 truncate text-xs text-slate-500">{admin?.email}</p></div>
               <div className="border-t border-slate-100 pt-2"><button type="button" onClick={handleSignOut} disabled={signingOut} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-60"><LogOut size={18} />{signingOut ? "Signing out…" : "Sign out"}</button></div>
@@ -700,7 +689,7 @@ function Dashboard({ buyers, brokers, pending, properties, onNavigate }: { buyer
 }
 
 function UserManagement({ title, users, search, onSearch, onView, onToggle, actionId }: { title: string; users: PlatformUser[]; search: string; onSearch: (value: string) => void; onView?: (user: PlatformUser) => void; onToggle: (user: PlatformUser) => void; actionId: string | null }) {
-  return <section className="rounded-3xl border border-slate-200 bg-white shadow-sm"><PanelHeader title={title} search={search} onSearch={onSearch} /><div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left"><thead className="border-y border-slate-200 bg-slate-50 text-xs uppercase tracking-wider text-slate-500"><tr><th className="px-6 py-4">User</th><th className="px-6 py-4">Contact</th><th className="px-6 py-4">Joined</th><th className="px-6 py-4">Status</th><th className="px-6 py-4 text-right">Actions</th></tr></thead><tbody className="divide-y divide-slate-100">{users.map((user) => <tr key={user.id}><td className="px-6 py-4"><div className="flex items-center gap-3"><Avatar user={user} /><div><p className="font-semibold">{displayName(user)}</p><p className="text-xs text-slate-500">{user.agencyName || user.role}</p></div></div></td><td className="px-6 py-4 text-sm text-slate-600"><p>{user.email || "No email"}</p><p className="text-xs text-slate-400">{user.phone || "No phone"}</p></td><td className="px-6 py-4 text-sm text-slate-600">{formatDate(user.createdAt)}</td><td className="px-6 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${user.accountStatus === "inactive" ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"}`}>{user.accountStatus === "inactive" ? "Inactive" : "Active"}</span></td><td className="px-6 py-4"><div className="flex justify-end gap-2">{onView && <button onClick={() => onView(user)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold hover:bg-slate-50">View</button>}<button onClick={() => onToggle(user)} disabled={actionId === user.id} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">{user.accountStatus === "inactive" ? "Reactivate" : "Deactivate"}</button></div></td></tr>)}{users.length === 0 && <tr><td colSpan={5}><EmptyState message="No matching users found." /></td></tr>}</tbody></table></div></section>;
+  return <section className="rounded-3xl border border-slate-200 bg-white shadow-sm"><PanelHeader title={title} search={search} onSearch={onSearch} /><div className="overflow-x-auto"><table className={`${styles.accounts} w-full text-left`}><thead className="border-y border-slate-200 bg-slate-50 text-xs uppercase tracking-wider text-slate-500"><tr><th className="px-6 py-4">User</th><th className="px-6 py-4">Contact</th><th className="px-6 py-4">Joined</th><th className="px-6 py-4">Status</th><th className="px-6 py-4 text-right">Actions</th></tr></thead><tbody className="divide-y divide-slate-100">{users.map((user) => <tr key={user.id}><td className="px-6 py-4"><div className="flex items-center gap-3"><Avatar user={user} /><div><p className="font-semibold">{displayName(user)}</p><p className="text-xs text-slate-500">{user.agencyName || user.role}</p></div></div></td><td className="px-6 py-4 text-sm text-slate-600"><p>{user.email || "No email"}</p><p className="text-xs text-slate-400">{user.phone || "No phone"}</p></td><td className="px-6 py-4 text-sm text-slate-600"><span className="lg:hidden">Joined </span>{formatDate(user.createdAt)}</td><td className="px-6 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${user.accountStatus === "inactive" ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"}`}>{user.accountStatus === "inactive" ? "Inactive" : "Active"}</span></td><td className="px-6 py-4"><div className="flex flex-wrap justify-end gap-2">{onView && <button onClick={() => onView(user)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold hover:bg-slate-50">View</button>}<button onClick={() => onToggle(user)} disabled={actionId === user.id} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">{user.accountStatus === "inactive" ? "Reactivate" : "Deactivate"}</button></div></td></tr>)}{users.length === 0 && <tr><td colSpan={5}><EmptyState message="No matching users found." /></td></tr>}</tbody></table></div></section>;
 }
 
 function VerificationQueue({ brokers, search, onSearch, onReview }: { brokers: PlatformUser[]; search: string; onSearch: (value: string) => void; onReview: (broker: PlatformUser) => void }) {

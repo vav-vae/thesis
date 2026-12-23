@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import PropertyRailControls from "@/components/PropertyRailControls";
 import { useRouter } from "next/navigation";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { collection, getDocs, onSnapshot, query, Timestamp, where } from "firebase/firestore";
@@ -9,7 +10,6 @@ import { auth, db } from "@/lib/firebase";
 import {
   Home,
   UploadCloud,
-  ArrowLeft,
   ArrowRight,
   Plus,
   Calendar,
@@ -96,21 +96,23 @@ export default function BrokerPage() {
     }
   };
 
+  const activeListings = properties.filter(property => property.status !== "archived").length;
+  const coveredProperties = new Set(tours.map(tour => tour.propertyId).filter(Boolean)).size;
   const stats = [
     {
       label: "Total Properties",
       value: properties.length,
-      change: `${properties.filter((property) => property.status !== "archived").length} active listings`,
+      change: `${activeListings} active ${activeListings === 1 ? "listing" : "listings"}`,
     },
     {
       label: "Published Tours",
       value: tours.filter((tour) => (tour.status ?? "published") === "published").length,
-      change: `${new Set(tours.map((tour) => tour.propertyId).filter(Boolean)).size} properties covered`,
+      change: `${coveredProperties} ${coveredProperties === 1 ? "property" : "properties"} covered`,
     },
     {
       label: "Active Negotiations",
       value: negotiations.filter((item) => (item.status ?? "active") === "active").length,
-      change: `${negotiations.length} total conversations`,
+      change: `${negotiations.length} total ${negotiations.length === 1 ? "conversation" : "conversations"}`,
     },
     {
       label: "Upcoming Viewings",
@@ -119,6 +121,7 @@ export default function BrokerPage() {
     },
   ];
 
+  const railRef = useRef<HTMLDivElement>(null);
   const recentProperties = useMemo(() => [...properties].sort((a, b) => millis(b.createdAt) - millis(a.createdAt)).slice(0, 5), [properties]);
   const upcomingViewings = useMemo(() => schedules.filter((item) => item.scheduledAt?.toMillis && item.scheduledAt.toMillis() >= dashboardOpenedAt && ["pending", "confirmed"].includes(item.status ?? "")).sort((a, b) => a.scheduledAt!.toMillis() - b.scheduledAt!.toMillis()).slice(0, 3), [dashboardOpenedAt, schedules]);
   const recentInquiries = useMemo(() => [...negotiations].sort((a, b) => millis(b.updatedAt ?? b.createdAt) - millis(a.updatedAt ?? a.createdAt)).slice(0, 3), [negotiations]);
@@ -143,8 +146,8 @@ export default function BrokerPage() {
             {loading ? [1, 2, 3, 4].map((item) => <DashboardStatSkeleton key={item} />) : stats.map((stat) => <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-5"><p className="text-xs font-medium text-slate-500">{stat.label}</p><p className="mt-2 text-3xl font-semibold text-slate-900">{stat.value}</p><p className="mt-1 text-xs text-slate-500">{stat.change}</p></div>)}
           </div>
           <section className={`${styles.railSection} mb-5 sm:mb-10`}>
-            <div className="mb-5 flex flex-wrap items-end justify-between gap-4"><div><h2 className="text-2xl font-semibold text-slate-900">Recent properties</h2><p className="mt-1 text-sm text-slate-500">Your newest listings and their tour status.</p></div><div className="flex items-center gap-2"><Link href="/broker/properties" className="mr-3 text-sm font-semibold text-blue-700">View all →</Link><button type="button" aria-label="Scroll properties left" onClick={() => document.getElementById("broker-property-rail")?.scrollBy({ left: -640, behavior: "smooth" })} className={styles.railArrow}><ArrowLeft size={17} /></button><button type="button" aria-label="Scroll properties right" onClick={() => document.getElementById("broker-property-rail")?.scrollBy({ left: 640, behavior: "smooth" })} className={styles.railArrow}><ArrowRight size={17} /></button></div></div>
-            {recentProperties.length ? <div id="broker-property-rail" className={styles.rail}>{recentProperties.map((property) => <Link key={property.id} href={`/broker/properties/${property.id}/edit`} className={styles.propertyCard}><div className={styles.propertyImage}>{(isRemoteImageUrl(property.image) || galleryCovers.has(property.id)) ? <SafeImage src={isRemoteImageUrl(property.image) ? property.image : galleryCovers.get(property.id)!} alt={property.title || "Property"} fill sizes="(max-width: 640px) 70vw, 270px" className="object-cover" /> : <div className="flex h-full items-center justify-center bg-[#e8efed] text-[#92aba7]"><Home size={40} /></div>}<span className={styles.statusBadge}>{property.status === "archived" ? "Archived" : "Active"}</span></div><h3 className="mt-2 truncate text-sm font-semibold">{property.title || "Untitled property"}</h3><p className="mt-0.5 truncate text-xs text-slate-500">{property.location || "Location not specified"}</p><p className="mt-1 text-xs font-semibold">₱{property.price ? Number(property.price).toLocaleString("en-PH") : "Contact"} · {tours.filter((tour) => tour.propertyId === property.id && (tour.status ?? "published") === "published").length} tours</p></Link>)}</div> : !loading && <div className="rounded-2xl border border-dashed border-stone-200 bg-white p-10 text-center text-sm text-stone-500">No properties yet. <Link href="/broker/create-property" className="font-semibold text-blue-700">Add your first listing</Link></div>}
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-4"><div><h2 className="text-2xl font-semibold text-slate-900">Recent properties</h2><p className="mt-1 text-sm text-slate-500">Your newest listings and their tour status.</p></div><div className="ml-auto flex items-center gap-2"><Link href="/broker/properties" className="inline-flex min-h-11 items-center text-sm font-semibold text-blue-700">View all →</Link><PropertyRailControls rail={railRef} title="properties" count={recentProperties.length} className={styles.railArrow} /></div></div>
+            {recentProperties.length ? <div ref={railRef} className={styles.rail}>{recentProperties.map((property) => <Link key={property.id} href={`/broker/properties/${property.id}/edit`} className={styles.propertyCard}><div className={styles.propertyImage}>{(isRemoteImageUrl(property.image) || galleryCovers.has(property.id)) ? <SafeImage src={isRemoteImageUrl(property.image) ? property.image : galleryCovers.get(property.id)!} alt={property.title || "Property"} fill sizes="(max-width: 640px) 70vw, 270px" className="object-cover" /> : <div className="flex h-full items-center justify-center bg-[#e8efed] text-[#92aba7]"><Home size={40} /></div>}<span className={styles.statusBadge}>{property.status === "archived" ? "Archived" : "Active"}</span></div><h3 className="mt-2 truncate text-sm font-semibold">{property.title || "Untitled property"}</h3><p className="mt-0.5 truncate text-xs text-slate-500">{property.location || "Location not specified"}</p><p className="mt-1 text-xs font-semibold">₱{property.price ? Number(property.price).toLocaleString("en-PH") : "Contact"} · {tours.filter((tour) => tour.propertyId === property.id && (tour.status ?? "published") === "published").length} tours</p></Link>)}</div> : !loading && <div className="rounded-2xl border border-dashed border-stone-200 bg-white p-10 text-center text-sm text-stone-500">No properties yet. <Link href="/broker/create-property" className="font-semibold text-blue-700">Add your first listing</Link></div>}
           </section>
           <div className="mb-5 grid gap-2 sm:mb-10 sm:grid-cols-2 sm:gap-3"><Link href="/broker/create-tour" className={styles.quickLink}><UploadCloud size={25} /><span><strong>Create virtual tour</strong><small>Give buyers a closer look</small></span><ArrowRight size={17} /></Link><Link href="/broker/virtual-tours" className={styles.quickLink}><Images size={25} /><span><strong>Manage tours</strong><small>Review room panoramas</small></span><ArrowRight size={17} /></Link></div>
 

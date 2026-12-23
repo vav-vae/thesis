@@ -8,7 +8,8 @@
 .propertyCard:hover .propertyImage img { transform: scale(1.035); }
 .statusBadge { position: absolute; top: 10px; left: 10px; border-radius: 99px; background: var(--color-bg-primary); padding: 6px 10px; color: var(--color-brand); font-size: 10px; font-weight: 700; }
 .railArrow { display: grid; width: 44px; height: 44px; place-items: center; border: 1px solid var(--color-border); border-radius: 50%; background: var(--color-bg-primary); }
-.railArrow:hover { background: var(--color-brand-surface); }
+.railArrow:disabled { opacity: 0.4; cursor: default; }
+.railArrow:enabled:hover { background: var(--color-brand-surface); }
 .quickLink { display: flex; min-height: 90px; align-items: center; gap: 15px; border: 1px solid var(--color-border); border-radius: 20px; background: var(--color-bg-primary); padding: 18px; color: var(--color-text); box-shadow: 0 5px 18px #173b3b0b; transition: transform 150ms ease, box-shadow 150ms ease; }
 .quickLink:hover { transform: translateY(-2px); box-shadow: 0 8px 22px #173b3b1a; }
 .quickLink > :first-child { color: var(--color-brand); }

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import PropertyRailControls from "@/components/PropertyRailControls";
 import { useRouter } from "next/navigation";
 import {
   Home,
@@ -9,8 +10,6 @@ import {
   ArrowUpRight,
   Search,
   Heart,
-  ArrowLeft,
-  ArrowRight,
 } from "lucide-react";
 import { onAuthStateChanged, signOut, User } from "firebase/auth";
 import { collection, doc, getDoc, getDocs, onSnapshot, query, Timestamp, where } from "firebase/firestore";
@@ -227,9 +226,8 @@ export default function BuyerDashboard() {
 
 function PropertyRail({ title, description, properties, loading, tourPropertyIds, empty }: { title: string; description: string; properties: FeaturedProperty[]; loading: boolean; tourPropertyIds: Set<string>; empty: string }) {
   const railRef = useRef<HTMLDivElement>(null);
-  const scroll = (direction: number) => railRef.current?.scrollBy({ left: direction * 640, behavior: "smooth" });
   return <section className={styles.railSection}>
-    <div className="mb-4 flex items-end justify-between gap-4"><div><h2 className="text-xl font-semibold tracking-tight sm:text-2xl">{title}</h2><p className="mt-1 text-sm text-slate-500">{description}</p></div><div className="hidden gap-2 sm:flex"><button type="button" onClick={() => scroll(-1)} aria-label={`Scroll ${title} left`} className={styles.railArrow}><ArrowLeft size={17} /></button><button type="button" onClick={() => scroll(1)} aria-label={`Scroll ${title} right`} className={styles.railArrow}><ArrowRight size={17} /></button></div></div>
+    <div className="mb-4 flex items-end justify-between gap-4"><div><h2 className="text-xl font-semibold tracking-tight sm:text-2xl">{title}</h2><p className="mt-1 text-sm text-slate-500">{description}</p></div><div className="hidden gap-2 empty:!hidden sm:flex"><PropertyRailControls rail={railRef} title={title} count={loading ? 0 : properties.length} className={styles.railArrow} /></div></div>
     {loading ? <div className={styles.rail}>{[1, 2, 3, 4, 5].map((item) => <div key={item} className={`${styles.propertyCard} h-64 animate-pulse rounded-2xl bg-stone-200`} />)}</div> : properties.length ? <div ref={railRef} className={styles.rail}>{properties.map((property) => <Link key={property.id} href={`/buyer/properties/${property.id}`} className={styles.propertyCard}><div className={styles.propertyImage}>{property.image ? <SafeImage src={property.image} alt={property.title || "Property"} fill sizes="(max-width: 640px) 70vw, 260px" className="object-cover" /> : <div className="flex h-full items-center justify-center bg-[#e8efed] text-[#92aba7]"><Home size={40} /></div>}{tourPropertyIds.has(property.id) && <span className={styles.tourBadge}>360° Tour</span>}</div><p className="mt-2 truncate text-sm font-semibold">{property.title || "Home in Iloilo"}</p><p className="mt-0.5 truncate text-xs text-slate-500">{property.location || "Iloilo, Philippines"}</p><p className="mt-1 text-xs"><strong>₱{property.price ? Number(property.price).toLocaleString("en-PH") : "Contact broker"}</strong>{property.beds ? ` · ${property.beds} beds` : ""}</p></Link>)}</div> : <div className="rounded-2xl border border-dashed border-stone-200 bg-white px-6 py-10 text-sm text-stone-500">{empty}</div>}
   </section>;
 }
