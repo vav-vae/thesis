@@ -16,7 +16,7 @@ import { cameraJpeg, previous, remember, surveyRequest, type Session, type Statu
 const primary = "inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#126354] px-6 py-3 font-semibold text-white disabled:opacity-50";
 const secondary = "inline-flex min-h-12 items-center justify-center rounded-full border border-[#98b7ad] px-5 py-3 font-semibold";
 const panel = "mt-5 space-y-4 rounded-3xl border border-[#d4e1dc] bg-white p-5 sm:p-7";
-const form = "https://forms.gle/bnLMqT1GAuNxZTuR9";
+const form = "https://docs.google.com/forms/d/e/1FAIpQLSc6eUao2Jm1h3tvvqnRbULTFTRyid5Eh-dGiiy16JRF_orlYQ/viewform";
 
 export default function SurveyCapture() {
   const [account, setAccount] = useState<{ uid?: string; error?: string } | null>(null);
