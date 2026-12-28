@@ -14,6 +14,7 @@ export const metadata: Metadata = {
   },
   description: "Explore real estate listings, arrange property viewings, and manage virtual tours and buyer negotiations with LiBot.",
   applicationName: "LiBot",
+  other: { "vibecrack-verification": "807796064724" },
   category: "real estate",
   keywords: ["real estate Philippines", "property listings", "virtual property tours", "property viewing schedules", "real estate negotiations"],
   openGraph: {
