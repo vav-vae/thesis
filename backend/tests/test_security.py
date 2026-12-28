@@ -268,6 +268,7 @@ class ApiSecurityIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_health_is_public_and_has_security_headers(self):
         response = await self.request("GET", "/health")
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(set(response.json()), {"status", "sift_available"})
         self.assertEqual(response.headers["x-content-type-options"], "nosniff")
         self.assertEqual(response.headers["x-frame-options"], "DENY")
         self.assertEqual(response.headers["cache-control"], "no-store")

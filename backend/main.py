@@ -254,7 +254,7 @@ def home():
 
 @app.get("/health")
 def health():
-    return {"status": "healthy", "opencv_version": cv2.__version__, "sift_available": hasattr(cv2, "SIFT_create")}
+    return {"status": "healthy", "sift_available": hasattr(cv2, "SIFT_create")}
 
 
 def inspect_image_header(
