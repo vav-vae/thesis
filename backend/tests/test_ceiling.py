@@ -27,6 +27,47 @@ def ceiling_fixture(count=7, corrupt=False):
 
 
 class CeilingTests(unittest.TestCase):
+    def test_local_alignment_reduces_shift_without_using_missing_pixels(self):
+        from backend.services.ceiling import _align_transition
+        rng = np.random.default_rng(12)
+        target = cv2.GaussianBlur(rng.integers(0, 256, (160, 1024, 3), np.uint8), (5, 5), 1)
+        layer = np.roll(target, 5, axis=1)
+        shared = np.ones(target.shape[:2], bool)
+        shared[:, 480:520] = False
+        fade = np.linspace(1, 0, len(target), dtype=np.float32)
+        result = _align_transition(target, layer, shared, fade)
+        np.testing.assert_array_equal(result[:, 480:520], layer[:, 480:520])
+        sample = np.s_[80:120, 100:400]
+        before = cv2.absdiff(target, layer)[sample].mean()
+        self.assertLess(cv2.absdiff(target, result)[sample].mean(), before / 2)
+
+    def test_transition_prefers_focused_texture_and_preserves_flat_fade(self):
+        from backend.services.ceiling import _detail_alpha
+        sharp = np.full((64, 128, 3), 40, np.uint8)
+        sharp[:, 1::2] = 200
+        flat = np.full_like(sharp, 120)
+        alpha = np.full(sharp.shape[:2], .5, np.float32)
+        self.assertGreater(_detail_alpha(flat, sharp, alpha).mean(), .9)
+        self.assertLess(_detail_alpha(sharp, flat, alpha).mean(), .1)
+        np.testing.assert_array_equal(_detail_alpha(flat, flat + 20, alpha), alpha)
+
+    def test_shifted_lines_do_not_double_at_strip_or_wrap_boundary(self):
+        from backend.services.ceiling import _feather_layer
+        scene = np.full((270, 128, 3), 25, np.uint8)
+        scene[:, :3] = 230
+        layer = np.roll(scene, 5, axis=1)
+        mask = np.full(scene.shape[:2], 255, np.uint8)
+        def render(offset):
+            result = np.roll(scene, offset, axis=1)
+            _feather_layer(result, mask.copy(), np.roll(layer, offset, axis=1), mask,
+                           np.full(270, .25, np.float32), 1)
+            return np.roll(result, -offset, axis=1)
+        result = render(0)
+        np.testing.assert_array_equal(result, render(42))
+        np.testing.assert_array_equal(result[127], result[128])
+        self.assertLess(int(result[128, 6, 0]), 40)
+        self.assertGreater(int(result[128, 1, 0]), 210)
+
     def test_upper_wall_correction_requires_a_continuous_ring(self):
         rotation = cv2.Rodrigues(np.float64([np.deg2rad(30), 0, 0]))[0].astype(np.float32)
         prepared = SimpleNamespace(working=[np.zeros((10, 10, 3), np.uint8)] * 4)

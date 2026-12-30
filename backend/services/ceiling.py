@@ -260,6 +260,71 @@ def restore_zenith(prepared, cameras, rotations, capture_views, panorama, eviden
     return None
 
 
+def _detail_alpha(base, layer, alpha):
+    """Favor a coherent, sharp edge when two projected edges disagree."""
+    a, b = (cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) for image in (base, layer))
+    # Remove broad lighting differences before comparing local texture.
+    def detail(gray):
+        return cv2.subtract(gray, cv2.GaussianBlur(gray, (7, 7), 0), dtype=cv2.CV_32F)
+
+    da, db = detail(a), detail(b)
+    def local(values):
+        return cv2.boxFilter(np.abs(values), -1, (15, 15))
+
+    disagreement = np.clip((local(da - db) - 2) / 6, 0, 1)
+    strength_a, strength_b = local(da), local(db)
+    preference = (strength_b - strength_a) / (strength_a + strength_b + 4)
+    # Keep the original fade near both endpoints. Narrow its middle only
+    # where parallax or focus differences would leave a double contour.
+    lead = alpha + .22 * preference * (4 * alpha * (1 - alpha))
+    narrow = np.clip((lead - .38) / .24, 0, 1)
+    return alpha + disagreement * (narrow - alpha)
+
+
+def _align_transition(base, layer, shared, fade):
+    """Correct small parallax shifts only in supported transition bands."""
+    height, width = shared.shape
+    active = np.flatnonzero((fade > 0) & (fade < 1))
+    if width < 1024 or not len(active):
+        return layer
+    output = layer.copy()
+    for band in np.split(active, np.flatnonzero(np.diff(active) > 1) + 1):
+        rows = slice(max(0, band[0] - 32), min(height, band[-1] + 33))
+        if rows.stop - rows.start < 64:
+            continue
+        def wrap(image):
+            return cv2.copyMakeBorder(image[rows], 0, 0, 64, 64, cv2.BORDER_WRAP)
+
+        target, source = (cv2.cvtColor(wrap(im), cv2.COLOR_BGR2GRAY) for im in (base, layer))
+        try:
+            flow = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM).calc(target, source, None)
+        except cv2.error:
+            # Local refinement is optional. Keep the verified projection.
+            continue
+        if not np.isfinite(flow).all():
+            continue
+        flow = cv2.GaussianBlur(flow, (0, 0), 4)
+        y, x = np.indices(source.shape, dtype=np.float32)
+        def warp(image, displacement):
+            return cv2.remap(image, x + displacement[..., 0], y + displacement[..., 1],
+                             cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+
+        def error(image):
+            return cv2.blur(cv2.absdiff(target, image), (21, 21)).astype(np.float32)
+
+        gain = error(source) - error(warp(source, flow))
+        confidence = cv2.GaussianBlur(np.clip(gain / 5, 0, 1), (0, 0), 6)
+        confidence *= np.clip((32 - np.linalg.norm(flow, axis=2)) / 8, 0, 1)
+        confidence *= cv2.erode(wrap(shared.astype(np.uint8)), np.ones((67, 67), np.uint8))
+        # Ease back to the original layer before leaving the overlap.
+        confidence *= np.clip((1 - fade[rows, None]) * 2, 0, 1)
+        displacement = flow * confidence[..., None]
+        sample_y = y + displacement[..., 1]
+        displacement[(sample_y < 1) | (sample_y >= len(source) - 2)] = 0
+        output[rows] = warp(wrap(layer), displacement)[:, 64:-64]
+    return output
+
+
 def _feather_layer(panorama, evidence, layer, layer_evidence, angular_weight, edge_degrees):
     """Composite photographed pixels without a hard cut at a source boundary."""
     bottom = len(angular_weight)
@@ -271,9 +336,26 @@ def _feather_layer(panorama, evidence, layer, layer_evidence, angular_weight, ed
     edge_weight = np.minimum(distance / feather_px, 1)
     alpha = angular_weight[:, None] * edge_weight ** 2 * (3 - 2 * edge_weight)
     alpha[support & (evidence[:bottom] == 0)] = 1
+    layer = _align_transition(panorama[:bottom], layer[:bottom],
+                              support & (evidence[:bottom] > 0), angular_weight)
     for start in range(0, bottom, 128):
         rows = slice(start, min(start + 128, bottom))
-        weight = alpha[rows, :, None]
+        weight = alpha[rows]
+        tail = panorama[rows][-10:].copy()
+        if np.any((weight > 0) & (weight < 1)):
+            # Radius 3 for the high pass plus 7 for the local statistic.
+            lo, hi = max(0, start - 10), min(bottom, rows.stop + 10)
+            span = slice(lo, hi)
+            patch = panorama[span].copy()
+            if start:
+                patch[:10] = previous
+            refined = _detail_alpha(*(
+                cv2.copyMakeBorder(part, 0, 0, 10, 10, cv2.BORDER_WRAP)
+                for part in (patch, layer[span], alpha[span])
+            ))
+            weight = refined[start - lo:rows.stop - lo, 10:-10]
+        previous = tail
+        weight = weight[..., None]
         panorama[rows] = np.rint(layer[rows] * weight + panorama[rows] * (1 - weight)).astype(np.uint8)
     np.maximum(evidence[:bottom], layer_evidence[:bottom], out=evidence[:bottom])
 
@@ -290,7 +372,7 @@ def _feather_upper_wall_ring(prepared, cameras, rotations, capture_views, panora
     ring, ring_evidence, _ = _render_spherical_photos(
         [prepared.working[i] for i in bridge], [cameras[i] for i in bridge],
         [rotations[i] for i in bridge], width, height, seam_aware=True, polar_limit=78,
-        on_progress=progress,
+        on_progress=progress, upper_wall=True,
     )
     # A partial sweep would paste isolated photo shapes across the ceiling.
     # Only use it when coverage is continuous around the widest part of the ring.

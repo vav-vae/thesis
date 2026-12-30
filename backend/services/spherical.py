@@ -844,8 +844,21 @@ def _seam_ownership(working, cameras, rotations, width=512, height=256, on_progr
         padded = cv2.copyMakeBorder(core, 0, 0, margin, margin, cv2.BORDER_WRAP)
         interior = cv2.erode(padded, np.ones((2 * margin + 1,) * 2, np.uint8))[:, margin:-margin]
         protected = (interior > 0) & (np.abs(polar - np.pi / 2) < np.deg2rad(20))
+        # A level frame can clip nearby furniture at its lower edge. Where
+        # the downward sweep has interior support, hand off before that edge
+        # and leave a band in which graph cut can route around detail.
+        downward = np.zeros_like(core)
         for view, mask in zip(capture_views, source_masks):
-            if view != 'around':
+            if view == 'bottom':
+                cv2.bitwise_or(downward, mask, dst=downward)
+        wrapped = cv2.copyMakeBorder(downward, 0, 0, margin, margin, cv2.BORDER_WRAP)
+        supported = cv2.erode(wrapped, np.ones((2 * margin + 1,) * 2, np.uint8))[:, margin:-margin] > 0
+        for view, mask in zip(capture_views, source_masks):
+            if view == 'around':
+                mask[supported & (polar > np.deg2rad(104))] = 0
+            elif view == 'bottom':
+                mask[protected & (~supported | (polar < np.deg2rad(96)))] = 0
+            else:
                 mask[protected] = 0
     # Gradient weighting can make a cut through a textured foreground object
     # cheap even when the two projections show different parts of it.
@@ -943,7 +956,9 @@ def _blend_source_seams(working, cameras, rotations, owner, evidence, gains, fal
                 valid = front & (mx >= 0) & (my >= 0) & (mx <= image.shape[1] - 1) & (my <= image.shape[0] - 1)
                 selected[rows][~valid] = 0
                 mx[~front], my[~front] = 0, 0
-                warped = cv2.remap(image, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+                # Match the selected source projection so blending does not
+                # soften fine texture even far from a seam.
+                warped = cv2.remap(image, mx, my, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
                 corrected[rows] = cv2.LUT(warped, exposure)
             blender.feed(corrected, selected, (left, top))
             del corrected
@@ -980,11 +995,12 @@ def _blend_source_seams(working, cameras, rotations, owner, evidence, gains, fal
     return fallback
 
 
-def _render_spherical_photos(working, cameras, rotations, width=4096, height=2048, on_progress=None, *, bounded=True, seam_aware=False, report=None, polar_limit=None, seam_mode="graphcut", reference_index=None, capture_views=None):
+def _render_spherical_photos(working, cameras, rotations, width=4096, height=2048, on_progress=None, *, bounded=True, seam_aware=False, report=None, polar_limit=None, seam_mode="graphcut", reference_index=None, capture_views=None, upper_wall=False):
     if seam_aware:
-        # Keep large-set memory bounded while selecting seams at twice the
-        # former resolution. Do not upsample small diagnostic renders first.
-        seam_width = min(1024, width)
+        # Resolve fine trim on the small upper-wall sweep. The main pass
+        # retains one full seam canvas per photo, so keep its existing cap.
+        trim_ring = upper_wall and len(working) <= 12
+        seam_width = min(1536 if trim_ring else 1024, width)
         seam_height = max(1, round(height * seam_width / width))
         source_order = None
         if capture_views and len(capture_views) == len(working) and 'around' in capture_views and any(view != 'around' for view in capture_views):

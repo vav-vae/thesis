@@ -8,6 +8,36 @@ from backend.tests.test_spherical import camera_sweep
 
 
 class SphericalRenderTests(unittest.TestCase):
+    def test_lower_foreground_uses_downward_interior_but_keeps_level_only_areas(self):
+        camera = cv2.detail.CameraParams()
+        camera.focal, camera.aspect, camera.ppx, camera.ppy = 90., 1., 80., 60.
+        images = [np.full((120, 160, 3), 110, np.uint8)] * 5
+        rotations = [np.eye(3, dtype=np.float32)] * 4
+        rotations.append(cv2.Rodrigues(np.float64([-.48, 0, 0]))[0].astype(np.float32))
+        def ownership():
+            return _seam_ownership(images, [camera] * 5, rotations, 720, 360,
+                                   source_order=[4, 3, 2, 1, 0],
+                                   capture_views=['around'] * 4 + ['bottom'])[0]
+        owner = ownership()
+        self.assertTrue(np.all(owner[212:230, 340:380] == 4))
+        self.assertTrue(np.all(owner[180, 340:380] < 4))
+        rotations[-1] = cv2.Rodrigues(np.float64([0, np.pi, 0]))[0].astype(np.float32)
+        self.assertTrue(np.all(np.isin(ownership()[212:230, 340:380], range(4))))
+
+    def test_blend_retains_projected_fine_line_contrast(self):
+        camera = cv2.detail.CameraParams()
+        camera.focal, camera.aspect, camera.ppx, camera.ppy = 100., 1., 80., 60.
+        stripes = np.full((120, 160, 3), 90, np.uint8)
+        stripes[:, 1::2] = 150
+        args = ([stripes], [camera], [np.eye(3, dtype=np.float32)], 1024, 512)
+        with patch('backend.services.spherical._blend_source_seams',
+                   side_effect=lambda *a, **kw: a[6]):
+            projected, support, _ = _render_spherical_photos(*args, seam_aware=True)
+        result, evidence, _ = _render_spherical_photos(*args, seam_aware=True)
+        np.testing.assert_array_equal(evidence, support)
+        interior = cv2.erode(support, np.ones((15, 15), np.uint8)) > 0
+        self.assertGreater(result[interior].std(), .95 * projected[interior].std())
+
     def test_level_ring_preserves_foreground_only_with_continuous_coverage(self):
         images = [np.full((60, 80, 3), 100, np.uint8)] * 6
         views = ['around'] * 4 + ['top', 'bottom']
