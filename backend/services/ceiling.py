@@ -385,6 +385,9 @@ def _feather_upper_wall_ring(prepared, cameras, rotations, capture_views, panora
     inner = np.clip((polar - 34) / (46 - 34), 0, 1)
     outer = np.clip((78 - polar) / (78 - 68), 0, 1)
     weight = inner ** 2 * (3 - 2 * inner) * outer ** 2 * (3 - 2 * outer)
+    from .boundaries import align_upper_frames
+    shared = (ring_evidence[:bottom] > 0) & (evidence[:bottom] > 0)
+    align_upper_frames(panorama[:bottom], ring[:bottom], shared)
     _feather_layer(panorama, evidence, ring, ring_evidence, weight, edge_degrees=5)
     return True
 

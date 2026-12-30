@@ -788,7 +788,7 @@ def _balance_overlaps(sources, masks, gains):
     return np.clip(gains * scale[:, None], .5, 2.).astype(np.float32)
 
 
-def _seam_ownership(working, cameras, rotations, width=512, height=256, on_progress=None, *, polar_limit=None, find_seams=True, source_order=None, capture_views=None):
+def _seam_ownership(working, cameras, rotations, width=512, height=256, on_progress=None, *, polar_limit=None, find_seams=True, source_order=None, capture_views=None, guards=None):
     """Find content-aware seams on a small spherical preview, one source/pixel.
 
     Compare each projected source with the current mosaic.
@@ -860,6 +860,23 @@ def _seam_ownership(working, cameras, rotations, width=512, height=256, on_progr
                 mask[protected & (~supported | (polar < np.deg2rad(96)))] = 0
             else:
                 mask[protected] = 0
+        # A neighbouring downward view can otherwise cut through a verified
+        # frame. Keep level views eligible and only constrain supported pixels.
+        for index, (center, radius, offset) in (guards or {}).items():
+            distance = np.abs((longitude - center + np.pi) % (2 * np.pi) - np.pi)
+            band = (polar > np.deg2rad(96)) & (polar < np.deg2rad(132))
+            keep = band & (distance < radius) & (source_masks[index] > 0)
+            for other, view in enumerate(capture_views):
+                if other != index and view == 'bottom':
+                    source_masks[other][keep] = 0
+                    if abs(offset) >= 5:
+                        # Do not carry this local shift onto an adjacent wall
+                        # where another downward camera has central support.
+                        axis = rotations[other][:, 2]
+                        yaw = np.arctan2(axis[0], axis[2])
+                        near = np.abs((longitude - yaw + np.pi) % (2 * np.pi) - np.pi)
+                        prefer = (near < .34) & (distance > radius + .06)
+                        source_masks[index][band & prefer & (source_masks[other] > 0)] = 0
     # Gradient weighting can make a cut through a textured foreground object
     # cheap even when the two projections show different parts of it.
     seam_cost = 'COST_COLOR_GRAD' if source_order is None else 'COST_COLOR'
@@ -1009,9 +1026,17 @@ def _render_spherical_photos(working, cameras, rotations, width=4096, height=204
             # back through each group because sequential cuts retain existing
             # detail when a later comparison has no better overlap.
             source_order = sorted(range(len(working)), key=lambda index: (capture_views[index] == 'around', -index))
+        guards = {}
+        if source_order and 'bottom' in capture_views:
+            from .row_alignment import align_rows
+            working, guards = align_rows(working, cameras, rotations, capture_views)
+            if report is not None:
+                report['vertical_edge_matches'] = [
+                    {'index': i, 'offset_px_at_4096': shift} for i, (_, _, shift) in guards.items()
+                ]
         owner, seam_fallbacks, exposure_gains = _seam_ownership(
             working, cameras, rotations, seam_width, seam_height, on_progress=on_progress,
-            polar_limit=polar_limit, find_seams=seam_mode == "graphcut", source_order=source_order, capture_views=capture_views if source_order else None,
+            polar_limit=polar_limit, find_seams=seam_mode == "graphcut", source_order=source_order, capture_views=capture_views if source_order else None, guards=guards,
         )
         owner = cv2.resize(owner, (width, height), interpolation=cv2.INTER_NEAREST)
         chosen_valid = np.zeros((height, width), bool)
@@ -1109,6 +1134,14 @@ def _render_spherical_photos(working, cameras, rotations, width=4096, height=204
             result = fallback
             if report is not None:
                 report.update(blending_method='graphcut_single_source_fallback', multiband_failed=True)
+        from .boundaries import soften_flat_seams, straighten_trim
+        if upper_wall:
+            straighten_trim(result, fallback_owner, working, cameras, rotations, exposure_gains)
+        elif source_order and 'bottom' in capture_views:
+            # Keep wall colour cleanup away from floor evidence used by
+            # the nadir repair and from the separately aligned ceiling.
+            wall = slice(round(height * 60 / 180), round(height * 118 / 180))
+            soften_flat_seams(result[wall], fallback_owner[wall])
         return result, evidence, sampled
     panorama = np.clip(np.divide(accumulated, weights[:, :, None], out=accumulated, where=weights[:, :, None] > 0), 0, 255).astype(np.uint8)
     return panorama, np.where(weights > 0, 255, 0).astype(np.uint8), sampled
