@@ -135,7 +135,7 @@ def _probe_has_overlap(search, search_params, first_descriptors, probe_ids, firs
             and _rotation_condition(matrix, first_size, second_size) <= 2.5)
 
 
-def prepare_spherical_matches(images, detector, norm, ratio_threshold, ransac_threshold=4.0, *, on_progress: Callable[[str], None] | None = None, capture_views=None, prepared=None, full_search=False):
+def prepare_spherical_matches(images, detector, norm, ratio_threshold, ransac_threshold=4.0, *, on_progress: Callable[[str], None] | None = None, capture_views=None, prepared=None, full_search=False, reuse_features=None):
     """Reuse features and screen opposing caps before expensive full matching.
 
     Same-view and surrounding-ring comparisons always use the original search.
@@ -144,18 +144,21 @@ def prepare_spherical_matches(images, detector, norm, ratio_threshold, ransac_th
     """
     feature_started = perf_counter()
     if prepared is None:
-        working = []
-        for image in images:
-            height, width = image.shape[:2]
-            scale = min(1.0, 1600 / max(height, width))
-            working.append(image if scale == 1.0 else cv2.resize(image, (round(width * scale), round(height * scale)), interpolation=cv2.INTER_AREA))
-        features = []
-        for index, image in enumerate(working):
-            if on_progress:
-                on_progress(f"Finding detail in photo {index + 1} of {len(working)}")
-            feature = cv2.detail.computeImageFeatures2(detector, image)
-            feature.img_idx = index
-            features.append(feature)
+        if reuse_features is not None:
+            working, features = reuse_features.working, reuse_features.features
+        else:
+            working = []
+            for image in images:
+                height, width = image.shape[:2]
+                scale = min(1.0, 1600 / max(height, width))
+                working.append(image if scale == 1.0 else cv2.resize(image, (round(width * scale), round(height * scale)), interpolation=cv2.INTER_AREA))
+            features = []
+            for index, image in enumerate(working):
+                if on_progress:
+                    on_progress(f"Finding detail in photo {index + 1} of {len(working)}")
+                feature = cv2.detail.computeImageFeatures2(detector, image)
+                feature.img_idx = index
+                features.append(feature)
         pairwise = _native_pairwise(features)
         reports = []
         requested_pairs = None
@@ -1142,6 +1145,16 @@ def _render_spherical_photos(working, cameras, rotations, width=4096, height=204
             # the nadir repair and from the separately aligned ceiling.
             wall = slice(round(height * 60 / 180), round(height * 118 / 180))
             soften_flat_seams(result[wall], fallback_owner[wall])
+        if (source_order or upper_wall) and width >= 1024:
+            from .seam_quality import check_seams
+            if on_progress:
+                on_progress("Checking photo boundaries for alignment and exposure changes")
+            projections = [(rotation @ camera.K().T).astype(np.float32)
+                           for rotation, camera in zip(rotations, cameras)]
+            quality = check_seams(result, fallback_owner, working, projections, exposure_gains,
+                                  band=(46, 68) if upper_wall else (78, 126))
+            if report is not None:
+                report['seam_quality'] = quality
         return result, evidence, sampled
     panorama = np.clip(np.divide(accumulated, weights[:, :, None], out=accumulated, where=weights[:, :, None] > 0), 0, 255).astype(np.uint8)
     return panorama, np.where(weights > 0, 255, 0).astype(np.uint8), sampled

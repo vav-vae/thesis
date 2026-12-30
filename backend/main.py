@@ -764,6 +764,13 @@ async def stitch(
     }
 
 
+def _render_tour(*args, **kwargs):
+    # FLANN uses thread-local randomness. Start each regular tour from
+    # the same state regardless of which pooled worker handled the last job.
+    cv2.setRNGSeed(0)
+    return reconstruct_hybrid_panorama(*args, **kwargs)
+
+
 async def build_hybrid_response(
     images: list[np.ndarray],
     filenames: list[str],
@@ -775,7 +782,7 @@ async def build_hybrid_response(
 ) -> dict:
     try:
         panorama, generated_mask, metadata = await run_in_threadpool(
-            reconstruct_hybrid_panorama,
+            _render_tour,
             images,
             filenames,
             algorithm,

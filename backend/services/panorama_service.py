@@ -455,18 +455,51 @@ def reconstruct_hybrid_panorama(
     input_count = len(images)
     used_indices = analysis.get("used_image_indices", list(range(input_count)))
     excluded_indices = analysis.get("excluded_image_indices", [])
-    used_views = [capture_views[index] for index in used_indices] if capture_views is not None else None
-    downward = None
-    if capture_views and capture_views[-1] == "bottom" and input_count - 1 in excluded_indices:
-        downward = images[-1]
-    if excluded_indices:
-        images = [images[index] for index in used_indices]
-        prepared = subset_spherical_matches(prepared, used_indices)
-    panorama, evidence_mask, pair_reports, camera_report = reconstruct_sphere(
-        images, detector, norm, ratio_threshold, ransac_threshold, prepared=prepared,
-        capture_views=used_views,
-        on_progress=on_progress,
-    )
+    # Approximate FLANN trees can miss a marginal connection. Try one
+    # independent index before dropping a single optional view. Keep the
+    # original graph intact for fallback, including when camera fitting fails.
+    recovered = False
+    if (len(excluded_indices) == 1 and capture_views and norm == cv2.NORM_L2
+            and capture_views[excluded_indices[0]] in ("top", "bottom")
+            and perf_counter() - started < 30):
+        if on_progress:
+            on_progress("Rechecking overlap for an isolated view")
+        cv2.setRNGSeed(4)
+        retry = prepare_spherical_matches(
+            images, detector, norm, ratio_threshold, ransac_threshold,
+            on_progress=on_progress, capture_views=capture_views, reuse_features=prepared,
+        )
+        if len(retry.components) == 1:
+            verified = analyze_image_sequence(
+                images, filenames, algorithm, ransac_threshold, prepared=retry, capture_views=capture_views
+            )
+            if verified["can_stitch"] and not verified["excluded_image_indices"]:
+                try:
+                    panorama, evidence_mask, pair_reports, camera_report = reconstruct_sphere(
+                        images, detector, norm, ratio_threshold, ransac_threshold, prepared=retry,
+                        capture_views=capture_views, on_progress=on_progress,
+                    )
+                except StitchingError:
+                    pass
+                else:
+                    recovered = True
+                    used_indices, excluded_indices = list(range(input_count)), []
+                    used_views, downward = capture_views, None
+                    analysis, prepared = verified, retry
+    if not recovered:
+        used_views = [capture_views[index] for index in used_indices] if capture_views is not None else None
+        downward = None
+        if capture_views and capture_views[-1] == "bottom" and input_count - 1 in excluded_indices:
+            downward = images[-1]
+        if excluded_indices:
+            images = [images[index] for index in used_indices]
+            prepared = subset_spherical_matches(prepared, used_indices)
+        panorama, evidence_mask, pair_reports, camera_report = reconstruct_sphere(
+            images, detector, norm, ratio_threshold, ransac_threshold, prepared=prepared,
+            capture_views=used_views,
+            on_progress=on_progress,
+        )
+    camera_report["isolated_view_recovered"] = recovered
     pair_reports = [{**report, **{key: used_indices[report[key]] for key in ("from_index", "to_index") if key in report}} for report in pair_reports]
     completion_started = perf_counter()
     if fill_gaps:

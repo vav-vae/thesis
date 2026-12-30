@@ -140,7 +140,6 @@ async def run_job(store, job: dict, reconstruct):
             except Exception:
                 break
         job.update(status="completed", stage="Tour ready to review", result=task.result())
-        logger.info("panorama_job_complete job_id=%s request_id=%s elapsed_seconds=%.1f", job["id"], job["requestId"], time.monotonic() - started)
     except Exception as error:
         http_status = error.status_code if isinstance(error, HTTPException) else 500
         code = "TOUR_JOB_INPUT_TOO_LARGE" if http_status == 413 else "TOUR_JOB_TIMEOUT" if http_status == 504 else "TOUR_JOB_FAILED"
@@ -158,5 +157,11 @@ async def run_job(store, job: dict, reconstruct):
             await asyncio.gather(task, return_exceptions=True)
     job["elapsedMs"] = round((time.monotonic() - started) * 1000)
     await store.save(job["id"], job)
+    if job["status"] == "completed":
+        # Use the server's configured stream only after the final write succeeds.
+        logging.getLogger("uvicorn.error").info(
+            "panorama_job_complete job_id=%s elapsed_seconds=%.1f",
+            job["id"], time.monotonic() - started,
+        )
     if hasattr(store, "log"):
         await store.log(job)

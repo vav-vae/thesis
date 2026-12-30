@@ -360,7 +360,7 @@ def _feather_layer(panorama, evidence, layer, layer_evidence, angular_weight, ed
     np.maximum(evidence[:bottom], layer_evidence[:bottom], out=evidence[:bottom])
 
 
-def _feather_upper_wall_ring(prepared, cameras, rotations, capture_views, panorama, evidence, progress):
+def _feather_upper_wall_ring(prepared, cameras, rotations, capture_views, panorama, evidence, progress, report=None):
     """Prefer the middle of the pitched sweep at the ceiling-to-wall joint."""
     from .spherical import _render_spherical_photos
 
@@ -372,7 +372,7 @@ def _feather_upper_wall_ring(prepared, cameras, rotations, capture_views, panora
     ring, ring_evidence, _ = _render_spherical_photos(
         [prepared.working[i] for i in bridge], [cameras[i] for i in bridge],
         [rotations[i] for i in bridge], width, height, seam_aware=True, polar_limit=78,
-        on_progress=progress, upper_wall=True,
+        on_progress=progress, upper_wall=True, report=report,
     )
     # A partial sweep would paste isolated photo shapes across the ceiling.
     # Only use it when coverage is continuous around the widest part of the ring.
@@ -469,12 +469,14 @@ def correct_ceiling(prepared, cameras, rotations, capture_views, panorama, evide
     _feather_layer(result, combined, cap, cap_evidence,
                    angular_weight ** 2 * (3 - 2 * angular_weight), edge_degrees=8)
     del cap, cap_evidence
+    ring_report = {}
     bridge_applied = _feather_upper_wall_ring(
-        prepared, cameras, rotations, capture_views, result, combined, progress,
+        prepared, cameras, rotations, capture_views, result, combined, progress, ring_report,
     )
     return result, combined, {
         **quality, 'applied': True, 'method': 'verified_ceiling_plane',
         'polar_limit_degrees': 66, 'cap_coverage_limit_degrees': core_degrees,
         'overlap_blend_limit_degrees': 42,
         'upper_wall_ring_applied': bridge_applied,
+        'upper_wall_seam_quality': ring_report.get('seam_quality') if bridge_applied else None,
     }
